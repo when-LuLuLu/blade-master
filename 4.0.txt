@@ -1,0 +1,1827 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Blade Master V9 - 发光香蕉版</title>
+<style>
+  body { 
+    margin:0; 
+    overflow:hidden; 
+    font-family: "Microsoft YaHei", sans-serif; 
+    background: #000 !important; /* 兜底背景 */
+  }
+  #game { 
+    position:relative; 
+    width:100vw; 
+    height:100vh; 
+    background-size: cover !important;
+    background-position: center !important;
+    background-repeat: no-repeat !important;
+    transition: background 0.5s ease !important;
+    z-index: 1;
+    /* 震动动画基础样式 */
+    transition: transform 0.05s ease-out;
+  }
+
+  /* 震动动画 */
+  @keyframes shake-light {
+    0%, 100% { transform: translate(0, 0); }
+    25% { transform: translate(2px, 1px); }
+    50% { transform: translate(-2px, -1px); }
+    75% { transform: translate(1px, -2px); }
+  }
+  @keyframes shake-heavy {
+    0%, 100% { transform: translate(0, 0); }
+    25% { transform: translate(5px, 3px); }
+    50% { transform: translate(-5px, -3px); }
+    75% { transform: translate(3px, -5px); }
+  }
+  .shake-light {
+    animation: shake-light 0.3s linear;
+  }
+  .shake-heavy {
+    animation: shake-heavy 0.5s linear;
+  }
+
+  /* 1. 常规背景（你的默认背景图） */
+  #game.normal-bg {
+    background-image: url('images/background.png') !important;
+  }
+
+  /* 2. 加速（闪电）背景：使用火焰图 + 红光内阴影 */
+  #game.speed-bg {
+    background-image: url('images/background.fire.png') !important;
+    animation: speedGlow 0.6s ease-in-out infinite alternate;
+  }
+  @keyframes speedGlow {
+    from {
+      box-shadow: 
+        inset 0 0 100px rgba(255, 69, 0, 0.4),
+        inset 0 0 250px rgba(255, 140, 0, 0.3),
+        0 0 60px rgba(255, 69, 0, 0.3);
+    }
+    to {
+      box-shadow: 
+        inset 0 0 200px rgba(255, 69, 0, 1),
+        inset 0 0 400px rgba(255, 100, 0, 0.8),
+        0 0 100px rgba(255, 0, 0, 0.7);
+    }
+  }
+
+  /* 3. 减速（雪花）背景：使用冰霜图 + 蓝光内阴影 */
+  #game.slow-bg {
+    background-image: url('images/background.cold.png') !important;
+    animation: slowGlow 0.7s ease-in-out infinite alternate;
+  }
+  @keyframes slowGlow {
+    from {
+      box-shadow: 
+        inset 0 0 100px rgba(0, 191, 255, 0.3),
+        inset 0 0 250px rgba(30, 144, 255, 0.2),
+        0 0 60px rgba(0, 191, 255, 0.2);
+    }
+    to {
+      box-shadow: 
+        inset 0 0 200px rgba(0, 191, 255, 1),
+        inset 0 0 400px rgba(70, 130, 255, 0.8),
+        0 0 100px rgba(0, 100, 255, 0.8);
+    }
+  }
+
+  /* 4. 龙形喜庆背景：使用龙图 + 金色闪烁动画 */
+  #game.dragon-bg {
+    background-image: url('images/background.dragon.png') !important;
+    animation: dragonGlow 0.8s ease-in-out infinite alternate;
+  }
+  @keyframes dragonGlow {
+    from {
+      box-shadow: inset 0 0 150px rgba(255, 215, 0, 0.4), 
+                  inset 0 0 300px rgba(255, 0, 0, 0.3);
+    }
+    to {
+      box-shadow: inset 0 0 250px rgba(255, 215, 0, 0.9), 
+                  inset 0 0 400px rgba(255, 0, 0, 0.7);
+    }
+  }
+
+  #c { 
+    width:100%; 
+    height:100%; 
+    display:block; 
+    position: relative;
+    z-index: 2;
+    background: transparent !important;
+  }
+
+  #overlay{
+    position:absolute; inset:0;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background:rgba(0,0,0,0.86);
+    color:#fff; z-index:100;
+    cursor:pointer; user-select:none;
+    text-align:center;
+  }
+  .hint{ margin-top:18px; font-size:28px; color:#00ffff; animation:pulse 1.3s infinite; letter-spacing:2px; }
+  @keyframes pulse { 0%,100%{ transform:scale(0.92); opacity:0.55; } 50%{ transform:scale(1.08); opacity:1; } }
+
+  #ui{
+    position:absolute; top:18px; left:22px;
+    color:#fff; z-index:10; pointer-events:none;
+    text-shadow: 0 0 10px rgba(0,0,0,0.6);
+  }
+  #score { font-size:56px; font-weight:900; color:gold; }
+  #lives { font-size:30px; margin-top:6px; }
+  #statusRow{ margin-top:10px; font-size:16px; color:#9be7ff; opacity:0.95; }
+
+  #powerRow{
+    position:absolute; top:18px; right:22px;
+    z-index:11; color:#fff;
+    display:flex; gap:10px; align-items:flex-start;
+  }
+  .pill{
+    padding:10px 12px;
+    border:1px solid rgba(0,229,255,0.55);
+    border-radius:14px;
+    background: rgba(0,0,0,0.35);
+    backdrop-filter: blur(6px);
+    font-size:14px;
+    color:#ccfbff;
+    user-select:none;
+  }
+  .btn{
+    pointer-events:auto;
+    cursor:pointer;
+    border:none;
+    padding:10px 12px;
+    border-radius:14px;
+    background: rgba(0,229,255,0.18);
+    color:#e9feff;
+    font-weight:700;
+  }
+  .btn:active{ transform: translateY(1px); }
+
+  #debugPanel{
+    position:absolute; left:22px; bottom:22px;
+    z-index:12;
+    width: 340px;
+    padding:12px 14px;
+    border-radius:16px;
+    border:1px solid rgba(255,255,255,0.18);
+    background: rgba(0,0,0,0.45);
+    color:#e7f7ff;
+    font-size:12px;
+    line-height:1.4;
+    display:none;
+    pointer-events:none;
+    white-space: pre-line;
+  }
+
+  #cam{
+    position:absolute; bottom:18px; right:22px;
+    width: 220px; height:165px;
+    border:3px solid #00ffff;
+    border-radius:14px;
+    overflow:hidden;
+    background:#000;
+    z-index:9;
+  }
+  #output_canvas{ width:100%; height:100%; transform: scaleX(-1); }
+  #input_video{ display:none; }
+
+  #toast{
+    position:absolute; left:50%; top:30%;
+    transform: translateX(-50%);
+    z-index:50;
+    padding:12px 16px;
+    border-radius:16px;
+    background: rgba(0,0,0,0.55);
+    border:1px solid rgba(0,229,255,0.25);
+    color:#e7feff;
+    font-weight:800;
+    letter-spacing:1px;
+    opacity:0;
+    transition: opacity 0.25s, transform 0.25s;
+    pointer-events:none;
+  }
+  #toast.show{
+    opacity:1;
+    transform: translateX(-50%) translateY(-6px);
+  }
+
+  /* 新增：屏幕特效层 */
+  .screen-fx {
+    position: absolute; inset: 0; pointer-events: none; z-index: 3;
+    display: none;
+  }
+  #frostOverlay {
+    background: url('images/frost.png') center/cover;
+    opacity: 0.6;
+    animation: frostPulse 2s infinite;
+  }
+  @keyframes frostPulse {
+    0%, 100% { opacity: 0.4; }
+    50% { opacity: 0.7; }
+  }
+  #heatOverlay {
+    background: url('images/heat.png') center/cover;
+    opacity: 0.5;
+    animation: heatWave 0.3s infinite;
+  }
+  @keyframes heatWave {
+    0% { filter: blur(0px); }
+    50% { filter: blur(2px); }
+    100% { filter: blur(0px); }
+  }
+
+  /* 新增：Combo飘字动画 */
+  @keyframes comboFloat {
+    0% { opacity: 1; transform: translateY(0); }
+    100% { opacity: 0; transform: translateY(-60px); }
+  }
+
+  /* 新增：主菜单按钮样式 */
+  .menu-btn {
+    margin-top: 20px;
+    padding: 12px 30px;
+    font-size: 20px;
+    border: 2px solid #00ffff;
+    background: rgba(0,0,0,0.5);
+    color: #fff;
+    border-radius: 12px;
+    cursor: pointer;
+    transition: background 0.2s;
+  }
+  .menu-btn:hover {
+    background: rgba(0,255,255,0.2);
+  }
+</style>
+</head>
+<body>
+<div id="game" class="normal-bg">
+  <canvas id="c"></canvas>
+
+  <!-- 屏幕特效层 -->
+  <div id="frostOverlay" class="screen-fx"></div>
+  <div id="heatOverlay" class="screen-fx"></div>
+
+  <div id="overlay">
+    <h1 style="margin:0; font-size:64px;">BLADE MASTER</h1>
+    <button id="startBtn" class="menu-btn">开始游戏</button>
+    <button id="albumBtn" class="menu-btn">图鉴</button>
+    <button id="skinBtn" class="menu-btn">光刃皮肤</button>
+    <button id="achieveBtn" class="menu-btn">所有成就</button>
+    <p id="highScoreDisplay" style="margin-top:20px; color:gold; font-size:18px;">最高分: 0</p>
+    <div style="margin-top:10px; font-size:14px; color:#888;">授权摄像头后方可开始</div>
+  </div>
+
+  <div id="ui">
+    <div id="score">0</div>
+    <div id="lives">❤️❤️❤️❤️❤️</div>
+    <div id="statusRow"></div>
+  </div>
+
+  <div id="powerRow">
+    <div class="pill" id="powerText">—</div>
+    <button class="btn" id="pauseBtn">⏸ Pause (P)</button>
+    <div class="pill">Debug: D</div>
+  </div>
+
+  <div id="toast"></div>
+  <div id="debugPanel"></div>
+
+  <div id="cam">
+    <video id="input_video" playsinline></video>
+    <canvas id="output_canvas" width="220" height="165"></canvas>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+<script>
+/* =========================
+   状态机
+========================= */
+const State = Object.freeze({
+  WAITING: 'waiting',
+  PLAYING: 'playing',
+  PAUSED: 'paused',
+  GAMEOVER: 'gameover'
+});
+let gameState = State.WAITING;
+
+// 背景状态管理
+let bgState = 'normal';
+let dragonBgEndTime = 0;
+let speedBgEndTime = 0;
+
+// 生成概率倍率
+let hazardMult = 1.0;
+let starMult = 1.0;     // 红色香蕉激活的星星倍率
+
+// 火龙果模式
+let dragonModeUntil = 0;  // 闪光火龙果激活的龙模式结束时间
+
+function setState(next) {
+  gameState = next;
+  updateStatusUI();
+}
+
+/* =========================
+   玩法配置
+========================= */
+const SPEED_FACTOR = 1 / 2.5;
+const BASE_GRAVITY = -0.012 * SPEED_FACTOR;
+const BASE_SPAWN_RATE = 0.05 * SPEED_FACTOR;
+const MAX_OBJECTS = 10;
+
+const GAME_DURATION_MS = 60_000;     // 60秒正常模式
+
+// 特效持续时间
+const FREEZE_DURATION_MS = 5000;
+const DOUBLE_DURATION_MS = 6000;
+const FRENZY_DURATION_MS = 3500;
+const DRAGON_BG_DURATION_MS = 4000;  // 龙形背景持续时间
+const SPEED_BG_DURATION_MS = 3500;
+const GRAY_BANANA_DURATION_MS = 7000;
+const RED_BANANA_DURATION_MS = 7000;
+
+/* =========================
+   水果/道具数据库
+========================= */
+const DB = {
+  // 常见水果
+  watermelon: { emoji:'🍉', score:8, type:'fruit', radius:2.5, weight:6, imgKey:'watermelon' },
+  apple_red: { emoji:'🍎', score:12, type:'fruit', radius:2.2, weight:7, imgKey:'apple_red' },
+  apple_green:{ emoji:'🍏', score:12, type:'fruit', radius:2.2, weight:7, imgKey:'apple_green' },
+  banana:     { emoji:'🍌', score:11, type:'fruit', radius:2.2, weight:7, imgKey:'banana' },
+  pineapple:  { emoji:'🍍', score:14, type:'fruit', radius:2.4, weight:6, imgKey:'pineapple' },
+  strawberry: { emoji:'🍓', score:16, type:'fruit', radius:2.0, weight:6, imgKey:'strawberry' },
+  dragonfruit:{ emoji:'🐉', score:22, type:'fruit', radius:2.2, weight:4, imgKey:'dragonfruit' },
+  kiwi:       { emoji:'🥝', score:12, type:'fruit', radius:2.0, weight:6, imgKey:'kiwi' },
+  mango:      { emoji:'🥭', score:13, type:'fruit', radius:2.3, weight:6, imgKey:'mango' },
+  lemon:      { emoji:'🍋', score:10, type:'fruit', radius:2.0, weight:6, imgKey:'lemon' },
+  peach:      { emoji:'🍑', score:15, type:'fruit', radius:2.2, weight:6, imgKey:'peach' },
+  pomegranate:{ emoji:'🫒', score:18, type:'fruit', radius:2.1, weight:5, imgKey:'pomegranate' },
+
+  // 特殊香蕉 (增强视觉)
+  ice_banana:   { emoji:'❄️', score:40, type:'special_freeze', radius:2.4, weight:6,
+                  imgKey:'ice_banana', glow: true },
+  double_banana:{ emoji:'✨', score:35, type:'special_double', radius:2.4, weight:6,
+                  imgKey:'double_banana', glow: true },
+  frenzy_banana:{ emoji:'⚡', score:35, type:'special_frenzy', radius:2.4, weight:6,
+                  imgKey:'frenzy_banana', glow: true },
+  gray_banana:  { emoji:'🍌', score:30, type:'special_gray', radius:2.4, weight:10,
+                  imgKey:'gray_banana', glow: true },
+  red_banana:   { emoji:'🍌', score:30, type:'special_red', radius:2.4, weight:10,
+                  imgKey:'red_banana', glow: true },
+  dragonfruit_shiny: { emoji:'🐉', score:30, type:'special_dragon', radius:2.4, weight:2,
+                        colors: ['#ff0000', '#ffff00', '#ffffff'], glow: true },
+
+  // 危险物与生命
+  poop: { emoji:'💩', score:-20, type:'hazard', radius:2.2, weight:3 },
+  bomb: { emoji:'💣', score:-40, type:'danger', radius:2.2, weight:2 },
+  star: { emoji:'⭐', score:0, type:'life', radius:2.2, weight:4 }
+};
+
+// 成就系统
+const ACHIEVEMENTS = [
+  { id: 'noDamage',        name: '无伤通关',   desc: '整局没有受到任何伤害', icon: '🛡️' },
+  { id: 'combo20',         name: '连击大师',   desc: '单次连击达到20次',       icon: '🔥' },
+  { id: 'combo40',         name: '超级连击',   desc: '单次连击达到40次',       icon: '💥' },
+  { id: 'score1000',        name: '得分新星',   desc: '单局得分超过1000',        icon: '⭐' },
+  { id: 'score2000',       name: '得分高手',   desc: '单局得分超过2000',       icon: '🌟' },
+  { id: 'score4000',       name: '传奇大师',   desc: '单局得分超过4000',       icon: '👑' },
+  { id: 'fruitLover',      name: '水果爱好者', desc: '一局中切到15种以上不同水果', icon: '🍎' },
+  { id: 'dangerWalker',    name: '危险行者',   desc: '切过炸弹和便便后仍通关',   icon: '💀' }
+];
+
+let unlockedAchievements = JSON.parse(localStorage.getItem('bladeAchievements') || '[]');
+
+/* =========================
+   Three / 游戏对象
+========================= */
+let scene, camera, renderer;
+let objects = [];
+let bladeTrail = [];
+let bladeMesh;
+let lastFingerPos = null;
+let smoothFingerPos = null;
+
+let score = 0;
+let lives = 5;
+let particles = [];
+
+// 连击系统
+let comboCount = 0;
+let comboTimer = null;
+let maxCombo = 0;
+
+// 成就追踪
+let gameStats = {
+  noDamage: true,
+  maxCombo: 0,
+  fruitCounts: {},
+};
+
+let startedAt = 0;
+
+let timeScale = 1.0;
+let doubleUntil = 0;
+let frenzyUntil = 0;
+let freezeUntil = 0;
+let grayBananaUntil = 0;
+let redBananaUntil = 0;
+
+let debugOn = false;
+let inSubMenu = false;   // 是否处于子菜单（图鉴、皮肤、成就等）
+let audioCtx = null;
+
+// 刀光速度颜色
+let lastSliceTime = 0;
+
+// 光刃皮肤系统
+const SKIN_LIST = [
+  { name: '渐变光刃', value: 'gradient' },
+  { name: '冰蓝', value: '#00ffff' },
+  { name: '火焰', value: '#ff4444' },
+  { name: '翠绿', value: '#44ff44' },
+  { name: '紫罗兰', value: '#ff44ff' },
+  { name: '金色', value: '#ffd700' },
+  { name: '银白', value: '#e0e0e0' },
+  { name: '橙色', value: '#ff8800' },
+  { name: '粉红', value: '#ff69b4' },
+  { name: '天蓝', value: '#4488ff' }
+];
+let currentSkin = localStorage.getItem('bladeMasterSkin') || 'gradient';
+
+let activeHandWrist = null;   // 锁定手的手腕坐标 (0-1 归一化)
+let activeHandLostFrames = 0;  // 连续丢失帧数
+
+/* =========================
+   DOM
+========================= */
+const gameEl = document.getElementById('game');
+const overlayEl = document.getElementById('overlay');
+const scoreEl = document.getElementById('score');
+const livesEl = document.getElementById('lives');
+const statusRowEl = document.getElementById('statusRow');
+const powerTextEl = document.getElementById('powerText');
+const pauseBtn = document.getElementById('pauseBtn');
+const debugPanel = document.getElementById('debugPanel');
+const toastEl = document.getElementById('toast');
+
+let videoEl = document.getElementById('input_video');
+const outCanvas = document.getElementById('output_canvas');
+const outCtx = outCanvas.getContext('2d');
+
+/* =========================
+   粒子颜色映射（全局）
+========================= */
+const PARTICLE_COLORS = {
+  watermelon: 0xff6b6b,
+  apple_red: 0xff0000,
+  apple_green: 0x00cc00,
+  banana: 0xffeb3b,
+  pineapple: 0xffaa00,
+  strawberry: 0xff3399,
+  dragonfruit: 0xff1493,
+  kiwi: 0x8bc34a,
+  mango: 0xffb300,
+  lemon: 0xfff700,
+  peach: 0xffcba4,
+  pomegranate: 0xcc0000,
+  ice_banana: 0x00ffff,
+  double_banana: 0xffd700,
+  frenzy_banana: 0xffa500,
+  gray_banana: 0x888888,
+  red_banana: 0xff4444,
+  dragonfruit_shiny: 0xffdd00,
+  poop: 0x8b4513,
+  bomb: 0x222222,
+  star: 0xffffff
+};
+
+/* =========================
+   画面震动
+========================= */
+function shakeScreen(type) {
+  gameEl.classList.remove('shake-light', 'shake-heavy');
+  void gameEl.offsetWidth;
+  gameEl.classList.add(`shake-${type}`);
+  setTimeout(() => {
+    gameEl.classList.remove(`shake-${type}`);
+  }, type === 'light' ? 300 : 500);
+}
+
+/* =========================
+   背景切换
+========================= */
+function setBackground(type) {
+  gameEl.classList.remove('speed-bg', 'slow-bg', 'dragon-bg');
+  // 隐藏所有特效层
+  const frost = document.getElementById('frostOverlay');
+  const heat = document.getElementById('heatOverlay');
+  if (frost) frost.style.display = 'none';
+  if (heat) heat.style.display = 'none';
+
+  if (type === 'slow') {
+    gameEl.classList.add('slow-bg');
+    if (frost) frost.style.display = 'block';
+  } else if (type === 'speed') {
+    gameEl.classList.add('speed-bg');
+    if (heat) heat.style.display = 'block';
+  } else if (type === 'dragon') {
+    gameEl.classList.add('dragon-bg');
+  }
+  bgState = type;
+}
+
+function updateBackground(now) {
+  if (bgState === 'dragon' && now > dragonBgEndTime) {
+    setBackground('normal');
+  }
+  if (bgState === 'speed' && now > speedBgEndTime) {
+    setBackground('normal');
+  }
+  if (bgState === 'slow' && now > freezeUntil) {
+    setBackground('normal');
+  }
+}
+
+/* =========================
+   音效系统
+========================= */
+function ensureAudio() {
+  if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+}
+
+function playSfx(freq=440, type='sine', dur=0.12, gain=0.08) {
+  if (!audioCtx) return;
+  try {
+    const osc = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+    if (timeScale < 1) osc.frequency.linearRampToValueAtTime(freq * 0.7, audioCtx.currentTime + dur);
+    g.gain.setValueAtTime(gain, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+    osc.connect(g); g.connect(audioCtx.destination);
+    osc.start(); osc.stop(audioCtx.currentTime + dur);
+  } catch(e) {}
+}
+
+function playSliceSound() {
+  if (!audioCtx) return;
+  try {
+    const osc = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    osc.type = 'sawtooth';
+    const startFreq = 1000 + Math.random() * 400;
+    osc.frequency.setValueAtTime(startFreq, audioCtx.currentTime);
+    osc.frequency.linearRampToValueAtTime(400, audioCtx.currentTime + 0.08);
+    g.gain.setValueAtTime(0.1, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.1);
+    osc.connect(g); g.connect(audioCtx.destination);
+    osc.start(); osc.stop(audioCtx.currentTime + 0.1);
+  } catch(e) {}
+}
+
+/* =========================
+   粒子系统
+========================= */
+function spawnParticles(position, colorHex) {
+  const count = 10;
+  for (let i = 0; i < count; i++) {
+    const geo = new THREE.CircleGeometry(0.15, 6);
+    const mat = new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide });
+    const dot = new THREE.Mesh(geo, mat);
+    dot.position.copy(position);
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 0.3 + Math.random() * 0.6;
+    dot.userData = {
+      velocity: new THREE.Vector3(Math.cos(angle) * speed, Math.sin(angle) * speed, 0),
+      life: 0.3 + Math.random() * 0.2
+    };
+    scene.add(dot);
+    particles.push(dot);
+  }
+}
+
+/* =========================
+   Combo 飘字
+========================= */
+function spawnComboText(position, count) {
+  const div = document.createElement('div');
+  div.textContent = 'Combo x' + count + '!';
+  div.style.cssText = `
+    position: absolute;
+    left: ${(position.x + 25) / 0.55 * innerWidth / 100}px;
+    top: ${(25 - position.y) / 45 * innerHeight / 100}px;
+    color: #ffd700;
+    font-size: 36px;
+    font-weight: bold;
+    text-shadow: 0 0 10px black;
+    pointer-events: none;
+    z-index: 60;
+    animation: comboFloat 0.8s ease-out forwards;
+  `;
+  document.body.appendChild(div);
+  setTimeout(() => div.remove(), 800);
+}
+
+/* =========================
+   状态/UI
+========================= */
+function updateStatusUI() {
+  const now = Date.now();
+  let leftMs = 0;
+
+  if (gameState === State.PLAYING) {
+    leftMs = Math.max(0, GAME_DURATION_MS - (now - startedAt));
+  }
+
+  hazardMult = (now < grayBananaUntil) ? 2.0 : 1.0;
+  starMult = (now < redBananaUntil) ? 2.0 : 1.0;
+
+  const sec = Math.ceil(leftMs / 1000);
+  statusRowEl.textContent =
+    `STATE: ${gameState.toUpperCase()}  |  TIME: ${sec}s  |  x${timeScale.toFixed(2)}  |  BG: ${bgState}  |  Hazard×${hazardMult}  |  Star×${starMult}`;
+
+  const parts = [];
+  if (now < freezeUntil) parts.push(`🧊冻结 ${(Math.ceil((freezeUntil-now)/1000))}s`);
+  if (now < doubleUntil) parts.push(`✨双倍 ${(Math.ceil((doubleUntil-now)/1000))}s`);
+  if (now < frenzyUntil) parts.push(`⚡疯狂 ${(Math.ceil((frenzyUntil-now)/1000))}s`);
+  if (now < grayBananaUntil) parts.push(`🖤危险×2 ${(Math.ceil((grayBananaUntil-now)/1000))}s`);
+  if (now < redBananaUntil) parts.push(`❤️星星×2 ${(Math.ceil((redBananaUntil-now)/1000))}s`);
+  if (now < dragonModeUntil) parts.push(`🐉龙模式 ${(Math.ceil((dragonModeUntil-now)/1000))}s`);
+  powerTextEl.textContent = parts.length ? parts.join('  ') : '—';
+
+  updateBackground(now);
+}
+
+function setLives(n) {
+  lives = Math.max(0, Math.min(n, 5));
+  livesEl.textContent = lives ? "❤️".repeat(lives) : "💀";
+  if (lives <= 0) {
+    setState(State.GAMEOVER);
+    showResultOverlay();
+    setBackground('normal');
+  }
+}
+function addLives(delta) {
+  setLives(lives + delta);
+}
+function addScore(pts) {
+  const now = Date.now();
+  const mult = (now < doubleUntil) ? 2 : 1;
+  score += pts * mult;
+  scoreEl.textContent = score;
+}
+
+/* =========================
+   Overlay 显示
+========================= */
+function showOverlay(title, desc) {
+  overlayEl.style.display = 'flex';
+  overlayEl.innerHTML = `
+    <h1 style="margin:0; font-size:64px;">${title}</h1>
+    <div style="margin-top:10px; font-size:18px; color:#c9d7de;">${desc}</div>
+    <div class="hint">TAP TO CONTINUE</div>
+  `;
+}
+function hideOverlay() {
+  overlayEl.style.display = 'none';
+}
+
+function toast(text) {
+  toastEl.textContent = text;
+  toastEl.classList.add('show');
+  clearTimeout(toastEl._t);
+  toastEl._t = setTimeout(() => toastEl.classList.remove('show'), 900);
+}
+
+/* =========================
+   结算画面
+========================= */
+function showResultOverlay() {
+  const highScore = parseInt(localStorage.getItem('highScore') || 0);
+  if (score > highScore) {
+    localStorage.setItem('highScore', score);
+  }
+  const newHigh = Math.max(highScore, score);
+
+  let favFruit = '无', maxCount = 0;
+  for (const [key, count] of Object.entries(gameStats.fruitCounts)) {
+    if (count > maxCount) { maxCount = count; favFruit = key; }
+  }
+
+  // 检查并解锁新成就
+  const newAchievements = [];
+  if (gameStats.noDamage) newAchievements.push('noDamage');
+  if (maxCombo >= 20) newAchievements.push('combo20');
+  if (maxCombo >= 40) newAchievements.push('combo40');
+  if (score >= 1000) newAchievements.push('score1000');
+  if (score >= 2000) newAchievements.push('score2000');
+  if (score >= 4000) newAchievements.push('score4000');
+  const uniqueFruits = Object.keys(gameStats.fruitCounts).filter(k => gameStats.fruitCounts[k] > 0).length;
+  if (uniqueFruits >= 15) newAchievements.push('fruitLover');
+  if (gameStats.noDamage === false && lives > 0){
+    // 危险行者：受伤但仍然通关（即游戏正常结束）
+    // 简单判断：曾被伤害（noDamage==false）但游戏结束不是因为生命归零（到这里已经结束说明生命还没归零或归零结束）
+    // 就用 lives > 0 来判断通关
+    newAchievements.push('dangerWalker');
+  }
+
+  for (const aid of newAchievements) {
+    if (!unlockedAchievements.includes(aid)) {
+      unlockedAchievements.push(aid);
+    }
+  }
+  localStorage.setItem('bladeAchievements', JSON.stringify(unlockedAchievements));
+
+  // 根据本局成绩，生成结算画面要显示的成就名称
+  const achievements = [];
+  if (gameStats.noDamage) achievements.push('🛡️ 无伤通关');
+  if (maxCombo >= 40) achievements.push('💥 超级连击');
+  else if (maxCombo >= 20) achievements.push('🔥 连击大师');
+  if (score >= 4000) achievements.push('👑 传奇大师');
+  else if (score >= 2000) achievements.push('🌟 得分高手');
+  else if (score >= 1000) achievements.push('⭐ 得分新星');
+  if (uniqueFruits >= 15) achievements.push('🍎 水果爱好者');
+  if (gameStats.noDamage === false && lives > 0) achievements.push('💀 危险行者');
+  if (score > highScore) achievements.push('🏆 新最高分！');
+
+  overlayEl.style.display = 'flex';
+  overlayEl.innerHTML = `
+    <h1 style="margin-bottom:10px;">游戏结束</h1>
+    <p style="font-size:24px;">得分：${score}</p>
+    <p>最高连击：${maxCombo}</p>
+    <p>最爱水果：${DB[favFruit]?.emoji || ''} ${favFruit}</p>
+    <p>成就：${achievements.join(', ') || '无'}</p>
+    <p style="color:gold;">最高分：${newHigh}</p>
+    <button id="retryBtn" class="menu-btn" style="margin-top:20px;">点击重开</button>
+    <button id="backToMenuBtn" class="menu-btn" style="margin-top:10px;">返回主菜单</button>
+  `;
+  document.getElementById('retryBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    startGame();          // 直接重开
+  });
+  document.getElementById('backToMenuBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    showMainMenu();
+  });
+}
+
+/* =========================
+   Three 初始化
+========================= */
+function initThree() {
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(75, innerWidth/innerHeight, 0.1, 1000);
+  camera.position.z = 25;
+
+  renderer = new THREE.WebGLRenderer({ 
+    canvas: document.getElementById('c'), 
+    antialias: true,
+    alpha: true
+  });
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.setPixelRatio(devicePixelRatio);
+  renderer.setClearColor(0x000000, 0);
+
+  scene.add(new THREE.AmbientLight(0xffffff, 1.7));
+
+  const geo = new THREE.BufferGeometry();
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0x00ffff,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.75,
+    blending: THREE.AdditiveBlending
+  });
+  bladeMesh = new THREE.Mesh(geo, mat);
+  scene.add(bladeMesh);
+
+  requestAnimationFrame(loop);
+}
+
+window.addEventListener('resize', () => {
+  if (!camera || !renderer) return;
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+/* =========================
+   图片纹理加载
+========================= */
+const textureLoader = new THREE.TextureLoader();
+const fruitTextures = {};
+
+const fruitImageFiles = {
+  watermelon: 'images/fruits/watermelon.png',
+  apple_red: 'images/fruits/apple_red.png',
+  apple_green: 'images/fruits/apple_green.png',
+  banana: 'images/fruits/banana.png',
+  pineapple: 'images/fruits/pineapple.png',
+  strawberry: 'images/fruits/strawberry.png',
+  dragonfruit: 'images/fruits/dragonfruit.png',
+  kiwi: 'images/fruits/kiwi.png',
+  mango: 'images/fruits/mango.png',
+  lemon: 'images/fruits/lemon.png',
+  peach: 'images/fruits/peach.png',
+  pomegranate: 'images/fruits/pomegranate.png'
+};
+
+const specialFruitImageFiles = {
+  ice_banana:      'images/spacial.fruits/cold.banana.png',
+  double_banana:   'images/spacial.fruits/double.banana.png',
+  frenzy_banana:   'images/spacial.fruits/lightning.banana.png',
+  gray_banana:     'images/spacial.fruits/gray.banana.png',
+  red_banana:      'images/spacial.fruits/red.banana.png'
+};
+
+function preloadFruitTextures() {
+  const allFiles = { ...fruitImageFiles, ...specialFruitImageFiles };
+  return Promise.all(
+    Object.entries(allFiles).map(([key, url]) => {
+      return new Promise((resolve) => {
+        textureLoader.load(
+          url,
+          (texture) => {
+            fruitTextures[key] = texture;
+            resolve();
+          },
+          undefined,
+          (err) => {
+            console.warn(`无法加载图片 ${url}`, err);
+            fruitTextures[key] = null;
+            resolve();
+          }
+        );
+      });
+    })
+  );
+}
+
+/* =========================
+   Emoji Texture
+========================= */
+function createEmojiTexture(emoji, side=null, colors=null, glow=false) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128; canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0,0,128,128);
+  ctx.font = '90px Arial';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  if (side === 'L') { ctx.beginPath(); ctx.rect(0,0,64,128); ctx.clip(); }
+  if (side === 'R') { ctx.beginPath(); ctx.rect(64,0,64,128); ctx.clip(); }
+
+  if (glow) {
+    ctx.shadowColor = '#ffffff';
+    ctx.shadowBlur = 15;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+  }
+
+  if (colors && colors.length > 0) {
+    const gradient = ctx.createLinearGradient(0, 0, 128, 128);
+    colors.forEach((color, idx) => {
+      gradient.addColorStop(idx / (colors.length - 1), color);
+    });
+    ctx.fillStyle = gradient;
+  } else {
+    ctx.fillStyle = '#ffffff';
+  }
+
+  ctx.fillText(emoji, 64, 64);
+  
+  if (glow) {
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+  }
+
+  return new THREE.CanvasTexture(canvas);
+}
+
+function createGlowTexture(innerColor, outerColor, size) {
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const gradient = ctx.createRadialGradient(size/2, size/2, size*0.2, size/2, size/2, size*0.5);
+  gradient.addColorStop(0, innerColor);
+  gradient.addColorStop(1, outerColor);
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, size, size);
+  return new THREE.CanvasTexture(canvas);
+}
+
+/* =========================
+   权重选择
+========================= */
+function pickKeyNormal() {
+  if (Date.now() < dragonModeUntil) return 'dragonfruit';
+
+  let total = 0;
+  const arr = [];
+  for (const [k,v] of Object.entries(DB)) {
+    let w = v.weight ?? 1;
+    
+    if (v.type === 'hazard' || v.type === 'danger') {
+      w *= hazardMult;
+    }
+    if (k === 'star') {
+      w *= starMult;
+    }
+    
+    total += w;
+    arr.push({ k, acc: total });
+  }
+  const r = Math.random() * total;
+  return arr.find(x => r < x.acc).k;
+}
+
+/* =========================
+   生成物体
+========================= */
+function spawnObject(key, isSplit=false, pos=null, vel=null) {
+  const data = DB[key];
+  if (!data) return;
+
+  if (isSplit) {
+    ['L','R'].forEach(dir => {
+      const texture = createEmojiTexture(data.emoji, dir, data.colors, data.glow);
+      const mat = new THREE.SpriteMaterial({ map: texture });
+      const s = new THREE.Sprite(mat);
+      s.scale.set(4,4,1);
+      s.position.copy(pos);
+
+      const kick = new THREE.Vector3(dir==='L' ? -0.25 : 0.25, 0.15, 0).multiplyScalar(SPEED_FACTOR);
+      s.userData = {
+        type: 'part',
+        isPart: true,
+        radius: 0,
+        velocity: vel.clone().add(kick),
+        rot: (Math.random()-0.5)*0.25
+      };
+      scene.add(s);
+      objects.push(s);
+    });
+    return;
+  }
+
+  let texture;
+  if (data.imgKey && fruitTextures[data.imgKey]) {
+    texture = fruitTextures[data.imgKey];
+  } else {
+    texture = createEmojiTexture(data.emoji, null, data.colors, data.glow);
+  }
+
+  let mat;
+  if (data.glow) {
+    mat = new THREE.SpriteMaterial({ 
+      map: texture,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      opacity: 1.0
+    });
+  } else {
+    mat = new THREE.SpriteMaterial({ map: texture });
+  }
+  
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(4.5,4.5,1);
+  
+  let finalScore = data.score;
+  if (Date.now() < dragonModeUntil && key === 'dragonfruit') {
+    finalScore = 8;  // 龙模式下每个火龙果8分
+  }
+
+  sprite.userData = {
+    key,
+    type: data.type,
+    score: finalScore,
+    radius: data.radius ?? 2.4,
+    velocity: new THREE.Vector3(
+      (Math.random()-0.5) * 0.18 * SPEED_FACTOR,
+      (Math.random()*0.6 + 0.9) * SPEED_FACTOR,
+      0
+    ),
+    rot: (Math.random()-0.5) * 0.12,
+    isPart: false,
+    glow: data.glow
+  };
+
+  sprite.position.set(
+    (Math.random()-0.5)*28, 
+    data.glow ? -18 : -20, 
+    0
+  );
+
+  // 如果是特殊香蕉，添加光晕效果
+  if (data.type && data.type.startsWith('special_')) {
+  const glowColorMap = {
+    special_freeze: '#ff8800',   // 纯亮橙色
+    special_double: '#0047ab',   // 纯宝蓝色 (钴蓝)
+    special_frenzy: '#ff0000',   // 纯正红色
+    special_gray: '#ffffff',     // 纯白色
+    special_red: '#87ceeb',      // 纯天蓝色 (深天蓝)
+    special_dragon: '#ffaa00'    // 保持原样
+    };
+    const color = glowColorMap[data.type] || '#ffffff';
+    const glowTexture = createGlowTexture(color, 'transparent', 128);
+    const glowMat = new THREE.SpriteMaterial({
+      map: glowTexture,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      transparent: true,
+      opacity: 0.6
+    });
+    const glowSprite = new THREE.Sprite(glowMat);
+    glowSprite.scale.set(1.3, 1.3, 1); // 比本体大一点
+    sprite.add(glowSprite); // 光环作为子物体跟随
+    
+    // 记录一下，方便后续动画
+    sprite.userData.glowSprite = glowSprite;
+  }
+
+  scene.add(sprite);
+  objects.push(sprite);
+}
+
+/* =========================
+   光刃
+========================= */
+function updateBladeMesh() {
+  if (bladeTrail.length < 2) {
+    bladeMesh.geometry.dispose();
+    bladeMesh.geometry = new THREE.BufferGeometry();
+    return;
+  }
+  const verts = [];
+  const n = bladeTrail.length;
+  for (let i=0;i<n-1;i++){
+    const p1 = bladeTrail[i], p2 = bladeTrail[i+1];
+    const w = (i/n)*0.65;
+    verts.push(p1.x-w, p1.y-w, 0, p1.x+w, p1.y+w, 0, p2.x-w, p2.y-w, 0);
+    verts.push(p1.x+w, p1.y+w, 0, p2.x+w, p2.y+w, 0, p2.x-w, p2.y-w, 0);
+  }
+  bladeMesh.geometry.setAttribute('position', new THREE.Float32BufferAttribute(verts,3));
+  bladeMesh.geometry.computeBoundingSphere();
+}
+
+/* =========================
+   切割检测
+========================= */
+function checkSlice(currentPos) {
+  if (gameState !== State.PLAYING) {
+    lastFingerPos = currentPos.clone();
+    return;
+  }
+  if (!lastFingerPos) {
+    lastFingerPos = currentPos.clone();
+    return;
+  }
+
+  // 刀光颜色（支持皮肤）
+  if (currentSkin === 'gradient') {
+    const dt = (Date.now() - lastSliceTime) / 1000;
+    if (dt > 0) {
+      const dist = currentPos.distanceTo(lastFingerPos);
+      const speed = dist / dt;
+      let r=0, g=1, b=1;
+      if (speed < 5) { r=0; g=1; b=1; }
+      else if (speed < 15) { const t = (speed-5)/10; r=t; g=1-t*0.5; b=1-t; }
+      else { r=1; g=0.5; b=0; }
+      bladeMesh.material.color.setRGB(r, g, b);
+    }
+  } else {
+    // 固定颜色皮肤
+    bladeMesh.material.color.set(currentSkin);
+  }
+
+  lastSliceTime = Date.now();
+
+  for (let t=0; t<=1; t+=0.1) {
+    const sample = new THREE.Vector3().lerpVectors(lastFingerPos, currentPos, t);
+    for (let i=objects.length-1;i>=0;i--){
+      const obj = objects[i];
+      const ud = obj.userData || {};
+      if (ud.isPart) continue;
+
+      const d = sample.distanceTo(obj.position);
+      const radius = ud.radius || 2.2;
+      if (d < radius) {
+        handleHit(obj, i, d/radius);
+        break;
+      }
+    }
+  }
+  lastFingerPos = currentPos.clone();
+}
+
+function handleHit(obj, idx, distanceRatio) {
+  const ud = obj.userData;
+  scene.remove(obj);
+  objects.splice(idx,1);
+  const now = Date.now();
+
+  // 粒子爆炸
+  const color = PARTICLE_COLORS[ud.key] || 0xffffff;
+  spawnParticles(obj.position.clone(), color);
+
+  // 连击处理
+  if (ud.type !== 'hazard' && ud.type !== 'danger') {
+    comboCount++;
+    maxCombo = Math.max(maxCombo, comboCount);
+    gameStats.maxCombo = maxCombo;
+    clearTimeout(comboTimer);
+    comboTimer = setTimeout(() => { comboCount = 0; }, 800);
+    if (comboCount >= 3) {
+      spawnComboText(obj.position, comboCount);
+    }
+  }
+
+  // 统计最爱水果
+  if (ud.type === 'fruit' || ud.type.startsWith('special')) {
+    gameStats.fruitCounts[ud.key] = (gameStats.fruitCounts[ud.key] || 0) + 1;
+  }
+
+  // 受伤则无伤失效
+  if (ud.type === 'danger' || ud.type === 'hazard') {
+    gameStats.noDamage = false;
+  }
+
+  const sliceSound = () => playSliceSound();
+
+  if (ud.type === 'life') {
+    playSfx(800,'sine',0.2,0.08);
+    addLives(1);
+    toast('⭐ +1 LIFE');
+    return;
+  }
+
+  // 炸弹
+  if (ud.type === 'danger') {
+    playSfx(160,'sawtooth',0.25,0.12);
+    addLives(-2);
+    addScore(-40);  // 扣分
+    toast('💣 BOOM! -2 LIVES, -40分');
+    shakeScreen('heavy');
+    return;
+  }
+  // 便便
+  if (ud.type === 'hazard') {
+    playSfx(120,'sawtooth',0.2,0.10);
+    addLives(-1);
+    addScore(-20);  // 扣分
+    toast('💩 Oops... -1 LIFE, -20分');
+    shakeScreen('light');
+    return;
+  }
+
+  if (ud.type === 'special_freeze') {
+    addScore(ud.score || 0);
+    triggerFreeze();
+    spawnObject(ud.key, true, obj.position, ud.velocity);
+    setBackground('slow');
+    toast('🧊 冰冻背景已激活！');
+    sliceSound();
+    return;
+  }
+  if (ud.type === 'special_double') {
+    addScore(ud.score || 0);
+    triggerDouble();
+    spawnObject(ud.key, true, obj.position, ud.velocity);
+    toast('✨ 双倍分数！');
+    sliceSound();
+    return;
+  }
+  if (ud.type === 'special_frenzy') {
+    addScore(ud.score || 0);
+    triggerFrenzy();
+    spawnObject(ud.key, true, obj.position, ud.velocity);
+    setBackground('speed');
+    speedBgEndTime = now + SPEED_BG_DURATION_MS;
+    toast('⚡ 加速背景已激活！');
+    sliceSound();
+    return;
+  }
+  if (ud.type === 'special_gray') {
+    addScore(ud.score || 0);
+    triggerGrayBanana();
+    spawnObject(ud.key, true, obj.position, ud.velocity);
+    toast('🖤 危险物出现翻倍！');
+    sliceSound();
+    return;
+  }
+  if (ud.type === 'special_red') {
+    addScore(ud.score || 0);
+    triggerRedBanana();
+    spawnObject(ud.key, true, obj.position, ud.velocity);
+    toast('❤️ 星星出现翻倍！');
+    sliceSound();
+    return;
+  }
+  if (ud.type === 'special_dragon') {
+    addScore(ud.score || 0);
+    triggerDragonMode();
+    spawnObject(ud.key, true, obj.position, ud.velocity);
+    toast('🐉 火龙果模式！全是火龙果');
+    sliceSound();
+    return;
+  }
+
+  // 普通水果（包括普通火龙果）
+  addScore(ud.score || 0);
+  if (distanceRatio < 0.35) {
+    addScore(1);
+    toast('🎯 PERFECT +1');
+  }
+  spawnObject(ud.key, true, obj.position, ud.velocity);
+  sliceSound();
+}
+
+/* =========================
+   特效触发函数
+========================= */
+function triggerFreeze() {
+  const now = Date.now();
+  freezeUntil = Math.max(freezeUntil, now + FREEZE_DURATION_MS);
+  timeScale = 0.33;
+  toast('🧊 TIME FROZEN!');
+}
+
+function triggerDouble() {
+  const now = Date.now();
+  doubleUntil = Math.max(doubleUntil, now + DOUBLE_DURATION_MS);
+  toast('✨ DOUBLE SCORE!');
+}
+
+function triggerFrenzy() {
+  const now = Date.now();
+  frenzyUntil = Math.max(frenzyUntil, now + FRENZY_DURATION_MS);
+  toast('⚡ FRENZY!');
+}
+
+function triggerGrayBanana() {
+  const now = Date.now();
+  grayBananaUntil = Math.max(grayBananaUntil, now + GRAY_BANANA_DURATION_MS);
+  toast('🖤 HAZARD × 2!');
+}
+
+function triggerRedBanana() {
+  const now = Date.now();
+  redBananaUntil = Math.max(redBananaUntil, now + RED_BANANA_DURATION_MS);
+  toast('❤️ STARS × 2!');
+}
+
+function triggerDragonMode() {
+  const now = Date.now();
+  dragonModeUntil = Math.max(dragonModeUntil, now + DRAGON_BG_DURATION_MS);
+  setBackground('dragon');
+  dragonBgEndTime = dragonModeUntil;
+  toast('🐉 龙模式开启！');
+}
+
+/* =========================
+   MediaPipe 手势
+========================= */
+function onHandResults(results) {
+  outCtx.clearRect(0,0,outCanvas.width,outCanvas.height);
+  outCtx.drawImage(results.image, 0, 0, outCanvas.width, outCanvas.height);
+
+  if (gameState === State.PAUSED || gameState === State.WAITING || gameState === State.GAMEOVER) {
+    bladeTrail = [];
+    lastFingerPos = null;
+    smoothFingerPos = null;
+    activeHandWrist = null;
+    activeHandLostFrames = 0;
+    return;
+  }
+
+  if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+    let chosenTip = null;
+
+    // 如果之前锁定了手，尝试在检测结果中找到最接近的那只手
+    if (activeHandWrist) {
+      let bestIdx = -1, bestDist = Infinity;
+      for (let i = 0; i < results.multiHandLandmarks.length; i++) {
+        const wrist = results.multiHandLandmarks[i][0]; // 手腕点
+        const dx = wrist.x - activeHandWrist.x;
+        const dy = wrist.y - activeHandWrist.y;
+        const dist = Math.sqrt(dx*dx + dy*dy);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestIdx = i;
+        }
+      }
+      // 如果最近的手腕距离小于 0.1（归一化坐标），认为是同一只手
+      if (bestDist < 0.1 && bestIdx >= 0) {
+        chosenTip = results.multiHandLandmarks[bestIdx][8];
+        activeHandWrist = results.multiHandLandmarks[bestIdx][0]; // 更新手腕位置
+        activeHandLostFrames = 0;
+      } else {
+        // 没有匹配的手（可能离开了），计数丢失帧
+        activeHandLostFrames++;
+        if (activeHandLostFrames > 5) { // 连续丢失超过5帧，释放锁定
+          activeHandWrist = null;
+          activeHandLostFrames = 0;
+        }
+      }
+    }
+
+    // 如果没有锁定的手（或者刚刚释放），使用第一只手
+    if (!activeHandWrist) {
+      const firstTip = results.multiHandLandmarks[0][8];
+      const firstWrist = results.multiHandLandmarks[0][0];
+      chosenTip = firstTip;
+      activeHandWrist = { x: firstWrist.x, y: firstWrist.y };
+      activeHandLostFrames = 0;
+    }
+
+    // 如果成功获取到指尖，进行映射和操作
+    if (chosenTip) {
+      const x = (0.5 - chosenTip.x) * 180;   // 扩大覆盖范围
+      const y = (0.5 - chosenTip.y) * 90;
+      const rawPos = new THREE.Vector3(x, y, 0);
+
+      // 平滑处理（灵敏度优化）
+      if (!smoothFingerPos) smoothFingerPos = rawPos.clone();
+      else smoothFingerPos.lerp(rawPos, 0.3); // 降低平滑提高跟手
+
+      bladeTrail.push(smoothFingerPos.clone());
+      if (bladeTrail.length > 12) bladeTrail.shift();
+
+      checkSlice(smoothFingerPos);
+    }
+  } else {
+    // 完全没有手，清空状态
+    bladeTrail = [];
+    lastFingerPos = null;
+    smoothFingerPos = null;
+    activeHandWrist = null;
+    activeHandLostFrames = 0;
+  }
+}
+
+/* =========================
+   游戏主循环
+========================= */
+let lastFrame = performance.now();
+
+function loop(now) {
+  requestAnimationFrame(loop);
+
+  const dt = Math.min(0.033, (now - lastFrame) / 1000);
+  lastFrame = now;
+
+  const realNow = Date.now();
+
+  if (realNow >= freezeUntil) timeScale = 1.0;
+
+  updateStatusUI();
+
+  if (gameState === State.PAUSED || gameState === State.WAITING || gameState === State.GAMEOVER) {
+    updateBladeMesh();
+    renderer.render(scene, camera);
+    updateDebug(realNow);
+    return;
+  }
+
+  if (gameState === State.PLAYING) {
+    const left = GAME_DURATION_MS - (realNow - startedAt);
+    if (left <= 0) {
+      setState(State.GAMEOVER);
+      showResultOverlay();
+      setBackground('normal');
+    }
+  }
+
+  // 物理更新
+  for (let i=objects.length-1;i>=0;i--){
+    const obj = objects[i];
+    const ud = obj.userData || {};
+    const v = ud.velocity;
+
+    if (v) {
+      v.y += BASE_GRAVITY * timeScale;
+      obj.position.add(v.clone().multiplyScalar(timeScale));
+    }
+    obj.rotation.z += (ud.rot || 0) * timeScale;
+
+    // ★ 给发光香蕉增加呼吸缩放动画（流动感）
+    if (ud.glow) {
+      const breathe = 1 + Math.sin(Date.now() * 0.01 + obj.position.x) * 0.05;
+      obj.scale.set(4.5 * breathe, 4.5 * breathe, 1);
+      // 同时更新光环的缩放（如果有）
+      if (ud.glowSprite) {
+        const glowBreathe = 1 + Math.sin(Date.now() * 0.015 + obj.position.x) * 0.08;
+        ud.glowSprite.scale.set(1.3 * glowBreathe, 1.3 * glowBreathe, 1);
+      }
+    }
+    if (obj.position.y < -22) {
+      scene.remove(obj);
+      objects.splice(i,1);
+    }
+  }
+
+  // 更新粒子
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.userData.life -= 0.016;
+    if (p.userData.life <= 0) {
+      scene.remove(p);
+      particles.splice(i, 1);
+    } else {
+      p.position.add(p.userData.velocity.clone().multiplyScalar(0.016));
+      p.material.opacity = p.userData.life * 2;
+      p.scale.setScalar(p.userData.life * 1.5);
+    }
+  }
+
+  const spawnRateBoost = (realNow < frenzyUntil) ? 3.2 : 1.0;
+  let key;
+  if (realNow < dragonModeUntil) {
+    key = 'dragonfruit';
+  } else {
+    key = pickKeyNormal();
+  }
+  
+  const spawnRate = BASE_SPAWN_RATE * spawnRateBoost * timeScale;
+  if (Math.random() < spawnRate && objects.length < MAX_OBJECTS) {
+    spawnObject(key);
+  }
+
+  updateBladeMesh();
+  renderer.render(scene, camera);
+  updateDebug(realNow);
+}
+
+/* =========================
+   Debug
+========================= */
+function updateDebug(realNow) {
+  if (!debugOn) return;
+  let leftMs = 0;
+  if (gameState === State.PLAYING) leftMs = Math.max(0, GAME_DURATION_MS - (realNow - startedAt));
+
+  const grayCount = objects.filter(o => o.userData.key === 'gray_banana').length;
+  const redCount = objects.filter(o => o.userData.key === 'red_banana').length;
+
+  const lines = [
+    `STATE: ${gameState}`,
+    `Objects: ${objects.length} (Gray: ${grayCount}, Red: ${redCount})`,
+    `Score: ${score}`,
+    `Lives: ${lives}`,
+    `timeScale: ${timeScale.toFixed(2)}`,
+    `Freeze: ${Math.max(0, freezeUntil-realNow)}ms`,
+    `Double: ${Math.max(0, doubleUntil-realNow)}ms`,
+    `Frenzy: ${Math.max(0, frenzyUntil-realNow)}ms`,
+    `GrayBanana: ${Math.max(0, grayBananaUntil-realNow)}ms`,
+    `RedBanana: ${Math.max(0, redBananaUntil-realNow)}ms`,
+    `StarMult: ${starMult.toFixed(1)}`,
+    `HazardMult: ${hazardMult.toFixed(1)}`,
+    `DragonMode: ${Math.max(0, dragonModeUntil-realNow)}ms`,
+    `Combo: ${comboCount} (Max: ${maxCombo})`,
+    `TimeLeft: ${Math.ceil(leftMs/1000)}s`,
+    `BG State: ${bgState}`
+  ];
+  debugPanel.textContent = lines.join('\n');
+}
+
+/* =========================
+   暂停
+========================= */
+function togglePause() {
+  if (gameState === State.GAMEOVER || gameState === State.WAITING) return;
+  if (gameState === State.PAUSED) {
+    // 继续游戏
+    setState(State.PLAYING);
+    pauseBtn.textContent = '⏸ Pause (P)';
+    toast('▶ RESUME');
+    hideOverlay();
+    inSubMenu = false;
+  } else {
+    // 暂停游戏
+    setState(State.PAUSED);
+    pauseBtn.textContent = '▶ Resume (P)';
+    toast('⏸ PAUSED');
+    showPauseMenu();
+  }
+}
+
+function showPauseMenu() {
+  inSubMenu = true;
+  overlayEl.style.display = 'flex';
+  overlayEl.innerHTML = `
+    <h1 style="margin:0; font-size:64px;">暂停</h1>
+    <button id="resumeBtn" class="menu-btn">继续游戏</button>
+    <button id="quitBtn" class="menu-btn">退出游戏</button>
+  `;
+  document.getElementById('resumeBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    togglePause();
+  });
+  document.getElementById('quitBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    quitToMenu();
+  });
+}
+
+function quitToMenu() {
+  // 清理摄像头和游戏对象（类似游戏结束但不显示结算）
+  if (gameState === State.PAUSED || gameState === State.PLAYING) {
+    if (cam) {
+      try { cam.stop(); } catch(e) {}
+      cam = null;
+    }
+    if (hands) {
+      if (typeof hands.close === 'function') {
+        try { hands.close(); } catch(e) {}
+      }
+      hands = null;
+    }
+    if (videoEl.srcObject) {
+      videoEl.srcObject.getTracks().forEach(track => track.stop());
+      videoEl.srcObject = null;
+    }
+    const oldVideo = videoEl;
+    const newVideo = document.createElement('video');
+    newVideo.id = 'input_video';
+    newVideo.setAttribute('playsinline', '');
+    newVideo.style.display = 'none';
+    oldVideo.parentNode.replaceChild(newVideo, oldVideo);
+    videoEl = newVideo;
+
+    // 清除场景物体
+    for (const o of objects) scene.remove(o);
+    objects = [];
+    particles.forEach(p => scene.remove(p));
+    particles = [];
+    bladeTrail = [];
+    lastFingerPos = null;
+    smoothFingerPos = null;
+
+    // 重置数值
+    score = 0; lives = 5;
+    freezeUntil = doubleUntil = frenzyUntil = grayBananaUntil = redBananaUntil = 0;
+    dragonModeUntil = 0;
+    timeScale = 1.0;
+    hazardMult = 1.0;
+    starMult = 1.0;
+    scoreEl.textContent = '0';
+    livesEl.textContent = '❤️❤️❤️❤️❤️';
+    setBackground('normal');
+    dragonBgEndTime = 0;
+    speedBgEndTime = 0;
+  }
+  showMainMenu();  // 返回主菜单
+}
+
+/* =========================
+   图鉴系统
+========================= */
+function showAlbum() {
+  // 只要不是正在游戏中就能查看图鉴
+  if (gameState === State.PLAYING || gameState === State.PAUSED) return;
+  inSubMenu = true;
+  let html = '<h2 style="margin-bottom:20px;">水果图鉴</h2><div style="display:flex; flex-wrap:wrap; justify-content:center; gap:10px;">';
+  for (const [key, data] of Object.entries(DB)) {
+    html += `<div style="width:80px; text-align:center;">
+      <span style="font-size:32px;">${data.emoji}</span><br/>
+      <small>${key.replace(/_/g,' ')}</small><br/>
+      <small>${data.score}分</small>
+    </div>`;
+  }
+  html += '</div><button id="closeAlbum" class="menu-btn" style="margin-top:20px;">返回</button>';
+  overlayEl.innerHTML = html;
+  document.getElementById('closeAlbum').addEventListener('click', () => {
+    // 恢复主菜单
+    showMainMenu();
+  });
+}
+
+function showSkinMenu() {
+  inSubMenu = true;
+  let html = '<h2 style="margin-bottom:20px;">选择光刃皮肤</h2><div style="display:flex; flex-wrap:wrap; justify-content:center; gap:10px;">';
+  for (const skin of SKIN_LIST) {
+    const isSelected = (currentSkin === skin.value);
+    const border = isSelected ? '3px solid gold' : '1px solid #666';
+    html += `<div class="skin-card" style="width:100px; height:100px; background:${skin.value === 'gradient' ? 'linear-gradient(90deg, cyan, orange, red)' : skin.value}; border:${border}; border-radius:12px; cursor:pointer; display:flex; align-items:flex-end; justify-content:center;" data-skin="${skin.value}">
+      <span style="background:rgba(0,0,0,0.6); color:white; width:100%; text-align:center; font-size:14px;">${skin.name}</span>
+    </div>`;
+  }
+  html += '</div><button id="backFromSkinBtn" class="menu-btn" style="margin-top:20px;">返回</button>';
+  overlayEl.innerHTML = html;
+
+  // 绑定点击选择事件
+  document.querySelectorAll('.skin-card').forEach(card => {
+    card.addEventListener('click', (e) => {
+      const skinValue = card.dataset.skin;
+      currentSkin = skinValue;
+      localStorage.setItem('bladeMasterSkin', skinValue);
+      // 刷新菜单显示选中效果
+      showSkinMenu();
+    });
+  });
+
+  document.getElementById('backFromSkinBtn').addEventListener('click', showMainMenu);
+}
+
+function showAchievements() {
+  if (gameState === State.PLAYING || gameState === State.PAUSED) return;
+  inSubMenu = true;
+  let html = '<h2 style="margin-bottom:20px;">所有成就</h2><div style="text-align:left; max-width:400px; margin:0 auto;">';
+  for (const ach of ACHIEVEMENTS) {
+    const unlocked = unlockedAchievements.includes(ach.id);
+    html += `<div style="
+      display:flex; align-items:center; padding:8px;
+      margin:6px 0; border-radius:12px;
+      background:${unlocked ? 'rgba(255,215,0,0.15)' : 'rgba(100,100,100,0.2)'};
+      border:1px solid ${unlocked ? 'gold' : '#555'};
+    ">
+      <span style="font-size:28px; margin-right:10px;">${unlocked ? ach.icon : '🔒'}</span>
+      <div>
+        <strong>${ach.name}</strong>
+        <p style="margin:2px 0; font-size:13px; color:${unlocked ? '#fff' : '#888'}">${ach.desc}</p>
+      </div>
+    </div>`;
+  }
+  html += '</div><button id="backFromAchieveBtn" class="menu-btn" style="margin-top:20px;">返回</button>';
+  overlayEl.innerHTML = html;
+  document.getElementById('backFromAchieveBtn').addEventListener('click', showMainMenu);
+}
+
+function showMainMenu() {
+  inSubMenu = false;
+  setState(State.WAITING);      // 确保菜单状态下所有功能可用
+  overlayEl.innerHTML = `
+    <h1 style="margin:0; font-size:64px;">BLADE MASTER</h1>
+    <button id="startBtn" class="menu-btn">开始游戏</button>
+    <button id="albumBtn" class="menu-btn">图鉴</button>
+    <button id="skinBtn" class="menu-btn">光刃皮肤</button>
+    <button id="achieveBtn" class="menu-btn">所有成就</button>
+    <p id="highScoreDisplay" style="margin-top:20px; color:gold; font-size:18px;">最高分: ${localStorage.getItem('highScore') || 0}</p>
+    <div style="margin-top:10px; font-size:14px; color:#888;">授权摄像头后方可开始</div>
+  `;
+  document.getElementById('startBtn').addEventListener('click', startGame);
+  document.getElementById('albumBtn').addEventListener('click', showAlbum);
+  document.getElementById('skinBtn').addEventListener('click', showSkinMenu);
+  document.getElementById('achieveBtn').addEventListener('click', showAchievements);
+}
+
+/* =========================
+   开始 / 重开
+========================= */
+let hands = null;
+let cam = null;
+
+async function startGame() {
+  if (gameState !== State.WAITING && gameState !== State.GAMEOVER) return;
+
+  // 重置成就统计
+  gameStats = { noDamage: true, maxCombo: 0, fruitCounts: {} };
+  comboCount = 0;
+  maxCombo = 0;
+  clearTimeout(comboTimer);
+
+  if (gameState === State.GAMEOVER) {
+    for (const o of objects) scene.remove(o);
+    objects = [];
+    bladeTrail = [];
+    lastFingerPos = null;
+    smoothFingerPos = null;
+    score = 0; lives = 5;
+    freezeUntil = doubleUntil = frenzyUntil = grayBananaUntil = redBananaUntil = 0;
+    dragonModeUntil = 0;
+    timeScale = 1.0;
+    hazardMult = 1.0;
+    starMult = 1.0;
+    scoreEl.textContent = '0';
+    livesEl.textContent = '❤️❤️❤️❤️❤️';
+    setBackground('normal');
+    dragonBgEndTime = 0;
+    speedBgEndTime = 0;
+  }
+
+  hideOverlay();
+
+  // ★ 彻底清理摄像头资源 + 重建 video 元素防止画面冻结
+  if (cam) {
+    try { await cam.stop(); } catch(e) {}
+    cam = null;
+  }
+  if (hands) {
+    if (typeof hands.close === 'function') {
+      try { hands.close(); } catch(e) {}
+    }
+    hands = null;
+  }
+  // 停止旧视频流
+  if (videoEl.srcObject) {
+    videoEl.srcObject.getTracks().forEach(track => track.stop());
+    videoEl.srcObject = null;
+  }
+  // 用全新的 <video> 元素替换旧元素（切断所有内部引用）
+  const oldVideo = videoEl;
+  const newVideo = document.createElement('video');
+  newVideo.id = 'input_video';
+  newVideo.setAttribute('playsinline', '');
+  newVideo.style.display = 'none';
+  oldVideo.parentNode.replaceChild(newVideo, oldVideo);
+  videoEl = newVideo;          // 更新全局变量
+  // 等待浏览器彻底释放资源
+  await new Promise(resolve => setTimeout(resolve, 300));
+
+  ensureAudio();
+  if (audioCtx && audioCtx.state === 'suspended') {
+    try { await audioCtx.resume(); } catch(e) {}
+  }
+
+  await preloadFruitTextures();
+
+  try {
+    hands = new Hands({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}` });
+    hands.setOptions({
+      maxNumHands: 1,
+      modelComplexity: 1,
+      minDetectionConfidence: 0.4,
+      minTrackingConfidence: 0.4,
+      staticImageMode: false,
+      maxNumHands: 1
+    });
+    hands.onResults(onHandResults);
+
+    cam = new Camera(videoEl, {
+      onFrame: async () => { await hands.send({ image: videoEl }); },
+      width: 640,
+      height: 480
+    });
+
+    await cam.start();
+  } catch (err) {
+    console.error(err);
+    setState(State.WAITING);
+    showMainMenu();
+    showOverlay('需要摄像头权限', '请在 https/localhost 允许摄像头后点击重试');
+    return;
+  }
+
+  startedAt = Date.now();
+  setState(State.PLAYING);
+  pauseBtn.textContent = '⏸ Pause (P)';
+  toast('⚔ START!');
+  playSfx(420,'sine',0.18,0.08);
+}
+
+/* =========================
+   输入绑定
+========================= */
+overlayEl.addEventListener('pointerdown', (e) => {
+  if (e.target.tagName === 'BUTTON') return;
+  if (inSubMenu) return;                      // 子菜单中禁止点击开始游戏
+  e.preventDefault();
+  if (gameState === State.WAITING) startGame();
+}, { passive:false });
+
+pauseBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  togglePause();
+}, { passive:false });
+
+window.addEventListener('keydown', (e) => {
+  if (e.key.toLowerCase() === 'p') togglePause();
+  if (e.key.toLowerCase() === 'd') {
+    debugOn = !debugOn;
+    debugPanel.style.display = debugOn ? 'block' : 'none';
+  }
+  if (e.key === 'Escape') {
+    if (gameState === State.PLAYING) togglePause();
+  }
+});
+
+// 主菜单按钮绑定
+document.getElementById('startBtn').addEventListener('click', startGame);
+document.getElementById('albumBtn').addEventListener('click', showAlbum);
+document.getElementById('skinBtn').addEventListener('click', showSkinMenu);
+document.getElementById('achieveBtn').addEventListener('click', showAchievements);
+
+// 读取并显示最高分
+const savedHigh = localStorage.getItem('highScore') || 0;
+document.getElementById('highScoreDisplay').textContent = '最高分: ' + savedHigh;
+
+initThree();
+setState(State.WAITING);
+setBackground('normal');
+</script>
+</body>
+</html>
