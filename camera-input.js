@@ -3,8 +3,14 @@ function createGestureCapture(video, callbacks) {
   let stopped = false, stream, model, inFlight, nextFrame, previousTime = -1;
   const cancelled = new AbortController();
   let lastFreshFrame=0;
+  const decodedFrame = typeof video.requestVideoFrameCallback === 'function';
+  let watchdog;
+  function scheduleFrame() {
+    if (stopped) return;
+    nextFrame = decodedFrame ? video.requestVideoFrameCallback(tick) : requestAnimationFrame(tick);
+  }
   const sample=document.createElement('canvas');
-  sample.width=320;sample.height=240;
+  sample.width=640;sample.height=480;
   const sampleCtx=sample.getContext('2d');
   async function deadline(task, ms, message) {
     const signal = cancelled.signal;
@@ -20,7 +26,12 @@ function createGestureCapture(video, callbacks) {
   }
   function stop() {
     if (stopped) return;
-    stopped = true; cancelled.abort(); clearTimeout(nextFrame);
+    stopped = true; cancelled.abort(); clearInterval(watchdog);
+    if (nextFrame !== undefined) {
+      if (decodedFrame) video.cancelVideoFrameCallback(nextFrame);
+      else cancelAnimationFrame(nextFrame);
+    }
+    document.removeEventListener('visibilitychange', resetWatchdog);
     if (stream) {
       for (const track of stream.getTracks()) track.stop();
       if (video.srcObject === stream) {video.pause();video.srcObject = null;}
@@ -29,8 +40,8 @@ function createGestureCapture(video, callbacks) {
   }
   async function infer() {
     let image=video;
-    if(video.videoWidth>400 || video.videoHeight>320){
-      const ratio=Math.min(320/video.videoWidth,320/video.videoHeight);
+    if(video.videoWidth>640 || video.videoHeight>480){
+      const ratio=Math.min(640/video.videoWidth,480/video.videoHeight);
       const w=Math.max(1,Math.round(video.videoWidth*ratio)),h=Math.max(1,Math.round(video.videoHeight*ratio));
       if(sample.width!==w || sample.height!==h){sample.width=w;sample.height=h;}
       sampleCtx.drawImage(video,0,0,w,h);image=sample;
@@ -38,25 +49,23 @@ function createGestureCapture(video, callbacks) {
     inFlight=model.send({image});
     await deadline(inFlight, 35000, '手势识别响应超时');
   }
+  function resetWatchdog() { lastFreshFrame = performance.now(); }
   async function tick() {
     if (stopped) return;
-    const start = performance.now();
-    if (!callbacks.active() || document.hidden) lastFreshFrame=0;
-    else if (video.readyState >= 2 && video.currentTime !== previousTime) {
-      lastFreshFrame=start;
+    if (video.readyState >= 2 && (decodedFrame || video.currentTime !== previousTime)) {
       previousTime = video.currentTime;
-      try {await infer();}
-      catch (error) {if (!stopped) callbacks.failure(error);return;}
+      resetWatchdog();
+      if (callbacks.active() && !document.hidden) {
+        try { await infer(); }
+        catch (error) { if (!stopped) callbacks.failure(error); return; }
+      }
     }
-    else if (!lastFreshFrame) lastFreshFrame=start;
-    else if(start-lastFreshFrame>8000){callbacks.failure(new Error('摄像头没有继续送出画面'));return;}
-    const cost = performance.now() - start;
-    if (!stopped) nextFrame = setTimeout(tick, Math.max(30, 80-cost, cost/2));
+    scheduleFrame();
   }
   async function start() {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('当前浏览器无法打开摄像头，请使用 HTTPS 或切换鼠标 / 触屏');
     const request = navigator.mediaDevices.getUserMedia({audio:false, video:{
-      facingMode:{ideal:'user'},width:{ideal:320},height:{ideal:240},frameRate:{ideal:20,max:24}
+      facingMode:{ideal:'user'},width:{ideal:640},height:{ideal:480},frameRate:{ideal:30}
     }}).then(result=>{
       if (stopped) {result.getTracks().forEach(track=>track.stop());throw new Error('已取消');}
       stream=result;return result;
@@ -77,10 +86,20 @@ function createGestureCapture(video, callbacks) {
     await deadline(loadHandLibrary(),25000,'手势组件加载超时');
     if(stopped)return;
     model=new Hands({locateFile:f=>new URL('vendor/hands/'+f, document.baseURI).href});
-    model.setOptions({maxNumHands:1,modelComplexity:0,minDetectionConfidence:0.45,minTrackingConfidence:0.45});
+    model.setOptions({maxNumHands:1,modelComplexity:0,minDetectionConfidence:0.4,minTrackingConfidence:0.4});
     model.onResults(results=>{if(!stopped)callbacks.results(results);});
     await infer();
-    if(!stopped)nextFrame=setTimeout(tick,80);
+    if (stopped) return;
+    resetWatchdog();
+    document.addEventListener('visibilitychange', resetWatchdog);
+    let lastVideoTime = video.currentTime;
+    watchdog = setInterval(() => {
+      // A busy model may skip frames while the camera itself is still healthy.
+      if (document.hidden || !callbacks.active() || lastVideoTime !== video.currentTime) resetWatchdog();
+      else if (performance.now()-lastFreshFrame > 8000) callbacks.failure(new Error('摄像头没有继续送出画面'));
+      lastVideoTime = video.currentTime;
+    }, 1000);
+    scheduleFrame();
   }
   return {start,stop};
 }

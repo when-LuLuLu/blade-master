@@ -414,7 +414,8 @@ let bladeTrail = [];
 let bladeMesh;
 let lastFingerPos = null;
 let smoothFingerPos = null;
-let lastHandSample = 0;
+let activeHandWrist = null;
+let activeHandLostFrames = 0;
 
 let score = 0;
 let lives = 5;
@@ -1319,46 +1320,82 @@ function onHandResults(results) {
     bladeTrail = [];
     lastFingerPos = null;
     smoothFingerPos = null;
+    activeHandWrist = null;
+    activeHandLostFrames = 0;
     return;
   }
 
-  const chosenTip = results.multiHandLandmarks?.[0]?.[8];
-  if (chosenTip) {
-    const x = (0.5 - chosenTip.x) * 180;   // 扩大覆盖范围
-    const y = (0.5 - chosenTip.y) * 90;
-    const rawPos = new THREE.Vector3(x, y, 0);
+  if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+    let chosenTip = null;
 
-    // Smooth small jitters without adding extra lag when detections arrive slowly.
-    const stamp = performance.now();
-    const weight = 1 - Math.exp(-Math.max(40, stamp - lastHandSample) / 65);
-    if (smoothFingerPos) smoothFingerPos.lerp(rawPos, weight);
-    else smoothFingerPos = rawPos;
-    lastHandSample = stamp;
+    // 如果之前锁定了手，尝试在检测结果中找到最接近的那只手
+    if (activeHandWrist) {
+      let bestIdx = -1, bestDist = Infinity;
+      for (let i = 0; i < results.multiHandLandmarks.length; i++) {
+        const wrist = results.multiHandLandmarks[i][0]; // 手腕点
+        const dx = wrist.x - activeHandWrist.x;
+        const dy = wrist.y - activeHandWrist.y;
+        const dist = Math.sqrt(dx*dx + dy*dy);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestIdx = i;
+        }
+      }
+      // 如果最近的手腕距离小于 0.1（归一化坐标），认为是同一只手
+      if (bestDist < 0.1 && bestIdx >= 0) {
+        chosenTip = results.multiHandLandmarks[bestIdx][8];
+        activeHandWrist = results.multiHandLandmarks[bestIdx][0]; // 更新手腕位置
+        activeHandLostFrames = 0;
+      } else {
+        // 没有匹配的手（可能离开了），计数丢失帧
+        activeHandLostFrames++;
+        if (activeHandLostFrames > 5) { // 连续丢失超过5帧，释放锁定
+          activeHandWrist = null;
+          activeHandLostFrames = 0;
+        }
+      }
+    }
 
-    bladeTrail.push(smoothFingerPos.clone());
-    if (bladeTrail.length > 12) bladeTrail.shift();
+    // 如果没有锁定的手（或者刚刚释放），使用第一只手
+    if (!activeHandWrist) {
+      const firstTip = results.multiHandLandmarks[0][8];
+      const firstWrist = results.multiHandLandmarks[0][0];
+      chosenTip = firstTip;
+      activeHandWrist = { x: firstWrist.x, y: firstWrist.y };
+      activeHandLostFrames = 0;
+    }
 
-    checkSlice(smoothFingerPos);
+    // 如果成功获取到指尖，进行映射和操作
+    if (chosenTip) {
+      const x = (0.5 - chosenTip.x) * 180;   // 扩大覆盖范围
+      const y = (0.5 - chosenTip.y) * 90;
+      const rawPos = new THREE.Vector3(x, y, 0);
+
+      // 平滑处理（灵敏度优化）
+      if (!smoothFingerPos) smoothFingerPos = rawPos.clone();
+      else smoothFingerPos.lerp(rawPos, 0.3); // 降低平滑提高跟手
+
+      bladeTrail.push(smoothFingerPos.clone());
+      if (bladeTrail.length > 12) bladeTrail.shift();
+
+      checkSlice(smoothFingerPos);
+    }
   } else {
     // 完全没有手，清空状态
     bladeTrail = [];
     lastFingerPos = null;
     smoothFingerPos = null;
+    activeHandWrist = null;
+    activeHandLostFrames = 0;
   }
 }
 
 /* =========================
    游戏主循环
 ========================= */
-let lastFrame = performance.now();
-
 let nextHud=0;
 function loop(now) {
   requestAnimationFrame(loop);
-
-  const dt = Math.max(0,Math.min(0.065, (now-lastFrame)/1000));
-  const step=dt*60;
-  lastFrame = now;
 
   const realNow = Date.now();
 
@@ -1388,10 +1425,10 @@ function loop(now) {
     const v = ud.velocity;
 
     if (v) {
-      v.y+=BASE_GRAVITY*timeScale*step;
-      obj.position.addScaledVector(v,timeScale*step);
+      v.y += BASE_GRAVITY * timeScale;
+      obj.position.addScaledVector(v, timeScale);
     }
-    obj.rotation.z+=(ud.rot||0)*timeScale*step;
+    obj.rotation.z += (ud.rot || 0) * timeScale;
 
     // ★ 给发光香蕉增加呼吸缩放动画（流动感）
     if (ud.glow) {
@@ -1412,12 +1449,12 @@ function loop(now) {
   // 更新粒子
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i];
-    p.userData.life-=dt;
+    p.userData.life -= 0.016;
     if (p.userData.life <= 0) {
       removeSprite(p);
       particles.splice(i, 1);
     } else {
-      p.position.addScaledVector(p.userData.velocity,dt);
+      p.position.addScaledVector(p.userData.velocity, 0.016);
       p.material.opacity = p.userData.life * 2;
       p.scale.setScalar(p.userData.life * 1.5);
     }
@@ -1432,7 +1469,7 @@ function loop(now) {
   }
   
   const spawnRate = BASE_SPAWN_RATE * spawnRateBoost * timeScale;
-  if (Math.random() < 1-Math.pow(1-spawnRate,step) && objects.length < MAX_OBJECTS) {
+  if (Math.random() < spawnRate && objects.length < MAX_OBJECTS) {
     spawnObject(key);
   }
 
@@ -1679,7 +1716,8 @@ async function startGame(mode='hand') {
     objects = [];
     particles.forEach(removeSprite);particles=[];
     bladeTrail = [];
-    lastFingerPos = smoothFingerPos = null;
+    lastFingerPos = smoothFingerPos = activeHandWrist = null;
+    activeHandLostFrames = 0;
     score = 0; lives = 5;
     freezeUntil = doubleUntil = frenzyUntil = grayBananaUntil = redBananaUntil = 0;
     dragonModeUntil = 0;
