@@ -1,0 +1,7 @@
+Third-party web runtime
+
+three 0.158.0 — MIT — https://www.npmjs.com/package/three/v/0.158.0
+@mediapipe/hands 0.4.1675469240 — Apache-2.0 — https://www.npmjs.com/package/@mediapipe/hands/v/0.4.1675469240
+@mediapipe/camera_utils 0.3.1675466862 — Apache-2.0 — https://www.npmjs.com/package/@mediapipe/camera_utils/v/0.3.1675466862
+
+Three.js license: three/LICENSE. MediaPipe Hands and Camera Utils: Google LLC, Apache-2.0.txt.

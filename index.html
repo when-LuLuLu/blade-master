@@ -215,7 +215,7 @@
     display: none;
   }
   #frostOverlay {
-    background: url('images/frost.png') center/cover;
+    background: radial-gradient(ellipse at center, transparent 55%, rgba(183, 233, 255, .76) 100%);
     opacity: 0.6;
     animation: frostPulse 2s infinite;
   }
@@ -224,7 +224,7 @@
     50% { opacity: 0.7; }
   }
   #heatOverlay {
-    background: url('images/heat.png') center/cover;
+    background: radial-gradient(ellipse at center, transparent 55%, rgba(255, 112, 47, .68) 100%);
     opacity: 0.5;
     animation: heatWave 0.3s infinite;
   }
@@ -296,9 +296,9 @@
   </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<script src="vendor/three/three.min.js"></script>
+<script src="vendor/hands/hands.js"></script>
+<script src="vendor/camera_utils/camera_utils.js"></script>
 
 <script>
 /* =========================
@@ -1749,7 +1749,7 @@ async function startGame() {
   await preloadFruitTextures();
 
   try {
-    hands = new Hands({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}` });
+    hands = new Hands({ locateFile: f => new URL('vendor/hands/' + f, document.baseURI).href });
     hands.setOptions({
       maxNumHands: 1,
       modelComplexity: 1,
