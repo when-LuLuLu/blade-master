@@ -46,12 +46,12 @@
 
   /* 1. 常规背景（你的默认背景图） */
   #game.normal-bg {
-    background-image: url('images/background.png') !important;
+    background-image: url('web-assets/background.webp') !important;
   }
 
   /* 2. 加速（闪电）背景：使用火焰图 + 红光内阴影 */
   #game.speed-bg {
-    background-image: url('images/background.fire.png') !important;
+    background-image: url('web-assets/background.fire.webp') !important;
     animation: speedGlow 0.6s ease-in-out infinite alternate;
   }
   @keyframes speedGlow {
@@ -71,7 +71,7 @@
 
   /* 3. 减速（雪花）背景：使用冰霜图 + 蓝光内阴影 */
   #game.slow-bg {
-    background-image: url('images/background.cold.png') !important;
+    background-image: url('web-assets/background.cold.webp') !important;
     animation: slowGlow 0.7s ease-in-out infinite alternate;
   }
   @keyframes slowGlow {
@@ -91,7 +91,7 @@
 
   /* 4. 龙形喜庆背景：使用龙图 + 金色闪烁动画 */
   #game.dragon-bg {
-    background-image: url('images/background.dragon.png') !important;
+    background-image: url('web-assets/background.dragon.webp') !important;
     animation: dragonGlow 0.8s ease-in-out infinite alternate;
   }
   @keyframes dragonGlow {
@@ -186,8 +186,12 @@
     background:#000;
     z-index:9;
   }
-  #output_canvas{ width:100%; height:100%; transform: scaleX(-1); }
-  #input_video{ display:none; }
+  #cam[hidden]{display:none}
+  #cam{z-index:101;pointer-events:none;width:min(30vw,200px);height:auto;aspect-ratio:4/3}
+  #input_video{display:block;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+  #c{touch-action:none}
+  #capture-message{max-width:34em;line-height:1.6;padding:0 1rem}
+
 
   #toast{
     position:absolute; left:50%; top:30%;
@@ -267,12 +271,13 @@
 
   <div id="overlay">
     <h1 style="margin:0; font-size:64px;">BLADE MASTER</h1>
-    <button id="startBtn" class="menu-btn">开始游戏</button>
+    <button id="startBtn" class="menu-btn">手势开始</button>
+    <button class="menu-btn" data-pointer-start>鼠标 / 触屏开始</button>
     <button id="albumBtn" class="menu-btn">图鉴</button>
     <button id="skinBtn" class="menu-btn">光刃皮肤</button>
     <button id="achieveBtn" class="menu-btn">所有成就</button>
     <p id="highScoreDisplay" style="margin-top:20px; color:gold; font-size:18px;">最高分: 0</p>
-    <div style="margin-top:10px; font-size:14px; color:#888;">授权摄像头后方可开始</div>
+    <div style="margin-top:10px; font-size:14px; color:#888;">使用食指切水果，或按住鼠标 / 屏幕滑动</div>
   </div>
 
   <div id="ui">
@@ -290,15 +295,14 @@
   <div id="toast"></div>
   <div id="debugPanel"></div>
 
-  <div id="cam">
-    <video id="input_video" playsinline></video>
-    <canvas id="output_canvas" width="220" height="165"></canvas>
+  <div id="cam" hidden>
+    <video id="input_video" autoplay muted playsinline></video>
   </div>
 </div>
 
 <script src="vendor/three/three.min.js"></script>
-<script src="vendor/hands/hands.js"></script>
-<script src="vendor/camera_utils/camera_utils.js"></script>
+<script src="camera-input.js"></script>
+<script src="canvas-renderer.js"></script>
 
 <script>
 /* =========================
@@ -326,6 +330,7 @@ let dragonModeUntil = 0;  // 闪光火龙果激活的龙模式结束时间
 
 function setState(next) {
   gameState = next;
+  if(next===State.GAMEOVER) stopCapture();
   updateStatusUI();
 }
 
@@ -409,6 +414,7 @@ let bladeTrail = [];
 let bladeMesh;
 let lastFingerPos = null;
 let smoothFingerPos = null;
+let lastHandSample = 0;
 
 let score = 0;
 let lives = 5;
@@ -457,8 +463,6 @@ const SKIN_LIST = [
 ];
 let currentSkin = localStorage.getItem('bladeMasterSkin') || 'gradient';
 
-let activeHandWrist = null;   // 锁定手的手腕坐标 (0-1 归一化)
-let activeHandLostFrames = 0;  // 连续丢失帧数
 
 /* =========================
    DOM
@@ -473,9 +477,8 @@ const pauseBtn = document.getElementById('pauseBtn');
 const debugPanel = document.getElementById('debugPanel');
 const toastEl = document.getElementById('toast');
 
-let videoEl = document.getElementById('input_video');
-const outCanvas = document.getElementById('output_canvas');
-const outCtx = outCanvas.getContext('2d');
+const videoEl = document.getElementById('input_video');
+
 
 /* =========================
    粒子颜色映射（全局）
@@ -594,10 +597,15 @@ function playSliceSound() {
 /* =========================
    粒子系统
 ========================= */
+const particleShape=new THREE.CircleGeometry(0.15,6);
+function removeSprite(obj){
+  scene.remove(obj);
+  obj.traverse(part=>part.material?.dispose());
+}
 function spawnParticles(position, colorHex) {
   const count = 10;
   for (let i = 0; i < count; i++) {
-    const geo = new THREE.CircleGeometry(0.15, 6);
+    const geo = particleShape;
     const mat = new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide });
     const dot = new THREE.Mesh(geo, mat);
     dot.position.copy(position);
@@ -769,7 +777,7 @@ function showResultOverlay() {
   `;
   document.getElementById('retryBtn').addEventListener('click', (e) => {
     e.stopPropagation();
-    startGame();          // 直接重开
+    startGame(inputMode);
   });
   document.getElementById('backToMenuBtn').addEventListener('click', (e) => {
     e.stopPropagation();
@@ -785,13 +793,14 @@ function initThree() {
   camera = new THREE.PerspectiveCamera(75, innerWidth/innerHeight, 0.1, 1000);
   camera.position.z = 25;
 
-  renderer = new THREE.WebGLRenderer({ 
-    canvas: document.getElementById('c'), 
-    antialias: true,
-    alpha: true
-  });
-  renderer.setSize(innerWidth, innerHeight);
-  renderer.setPixelRatio(devicePixelRatio);
+  const canvas = document.getElementById('c');
+  try {
+    renderer = new THREE.WebGLRenderer({canvas, antialias:false, alpha:true});
+
+  } catch {
+    renderer = createCanvasRenderer(canvas);
+  }
+  sizeGameRenderer();
   renderer.setClearColor(0x000000, 0);
 
   scene.add(new THREE.AmbientLight(0xffffff, 1.7));
@@ -804,7 +813,10 @@ function initThree() {
     opacity: 0.75,
     blending: THREE.AdditiveBlending
   });
+  geo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(11*18),3).setUsage(THREE.DynamicDrawUsage));
+  geo.setDrawRange(0,0);
   bladeMesh = new THREE.Mesh(geo, mat);
+  bladeMesh.frustumCulled=false;
   scene.add(bladeMesh);
 
   requestAnimationFrame(loop);
@@ -814,8 +826,12 @@ window.addEventListener('resize', () => {
   if (!camera || !renderer) return;
   camera.aspect = innerWidth/innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
+  sizeGameRenderer();
 });
+function sizeGameRenderer() {
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.25, 1600 / Math.max(innerWidth, innerHeight)));
+  renderer.setSize(innerWidth, innerHeight);
+}
 
 /* =========================
    图片纹理加载
@@ -824,31 +840,32 @@ const textureLoader = new THREE.TextureLoader();
 const fruitTextures = {};
 
 const fruitImageFiles = {
-  watermelon: 'images/fruits/watermelon.png',
-  apple_red: 'images/fruits/apple_red.png',
-  apple_green: 'images/fruits/apple_green.png',
-  banana: 'images/fruits/banana.png',
-  pineapple: 'images/fruits/pineapple.png',
-  strawberry: 'images/fruits/strawberry.png',
-  dragonfruit: 'images/fruits/dragonfruit.png',
-  kiwi: 'images/fruits/kiwi.png',
-  mango: 'images/fruits/mango.png',
-  lemon: 'images/fruits/lemon.png',
-  peach: 'images/fruits/peach.png',
-  pomegranate: 'images/fruits/pomegranate.png'
+  watermelon: 'web-assets/fruits/watermelon.webp',
+  apple_red: 'web-assets/fruits/apple_red.webp',
+  apple_green: 'web-assets/fruits/apple_green.webp',
+  banana: 'web-assets/fruits/banana.webp',
+  pineapple: 'web-assets/fruits/pineapple.webp',
+  strawberry: 'web-assets/fruits/strawberry.webp',
+  dragonfruit: 'web-assets/fruits/dragonfruit.webp',
+  kiwi: 'web-assets/fruits/kiwi.webp',
+  mango: 'web-assets/fruits/mango.webp',
+  lemon: 'web-assets/fruits/lemon.webp',
+  peach: 'web-assets/fruits/peach.webp',
+  pomegranate: 'web-assets/fruits/pomegranate.webp'
 };
 
 const specialFruitImageFiles = {
-  ice_banana:      'images/spacial.fruits/cold.banana.png',
-  double_banana:   'images/spacial.fruits/double.banana.png',
-  frenzy_banana:   'images/spacial.fruits/lightning.banana.png',
-  gray_banana:     'images/spacial.fruits/gray.banana.png',
-  red_banana:      'images/spacial.fruits/red.banana.png'
+  ice_banana:      'web-assets/spacial.fruits/cold.banana.webp',
+  double_banana:   'web-assets/spacial.fruits/double.banana.webp',
+  frenzy_banana:   'web-assets/spacial.fruits/lightning.banana.webp',
+  gray_banana:     'web-assets/spacial.fruits/gray.banana.webp',
+  red_banana:      'web-assets/spacial.fruits/red.banana.webp'
 };
 
+let texturesReady;
 function preloadFruitTextures() {
   const allFiles = { ...fruitImageFiles, ...specialFruitImageFiles };
-  return Promise.all(
+  return texturesReady ||= Promise.all(
     Object.entries(allFiles).map(([key, url]) => {
       return new Promise((resolve) => {
         textureLoader.load(
@@ -872,7 +889,10 @@ function preloadFruitTextures() {
 /* =========================
    Emoji Texture
 ========================= */
+const generatedTextures=new Map();
 function createEmojiTexture(emoji, side=null, colors=null, glow=false) {
+  const key=JSON.stringify([emoji,side,colors,glow]);
+  if(generatedTextures.has(key))return generatedTextures.get(key);
   const canvas = document.createElement('canvas');
   canvas.width = 128; canvas.height = 128;
   const ctx = canvas.getContext('2d');
@@ -908,10 +928,12 @@ function createEmojiTexture(emoji, side=null, colors=null, glow=false) {
     ctx.shadowBlur = 0;
   }
 
-  return new THREE.CanvasTexture(canvas);
+  const texture=new THREE.CanvasTexture(canvas);generatedTextures.set(key,texture);return texture;
 }
 
 function createGlowTexture(innerColor, outerColor, size) {
+  const key=JSON.stringify([innerColor,outerColor,size]);
+  if(generatedTextures.has(key))return generatedTextures.get(key);
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -921,7 +943,7 @@ function createGlowTexture(innerColor, outerColor, size) {
   gradient.addColorStop(1, outerColor);
   ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, size, size);
-  return new THREE.CanvasTexture(canvas);
+  const texture=new THREE.CanvasTexture(canvas);generatedTextures.set(key,texture);return texture;
 }
 
 /* =========================
@@ -1061,21 +1083,19 @@ function spawnObject(key, isSplit=false, pos=null, vel=null) {
    光刃
 ========================= */
 function updateBladeMesh() {
-  if (bladeTrail.length < 2) {
-    bladeMesh.geometry.dispose();
-    bladeMesh.geometry = new THREE.BufferGeometry();
-    return;
-  }
-  const verts = [];
+  const attr=bladeMesh.geometry.attributes.position;
+  const verts=attr.array;
+  let offset=0;
   const n = bladeTrail.length;
   for (let i=0;i<n-1;i++){
     const p1 = bladeTrail[i], p2 = bladeTrail[i+1];
     const w = (i/n)*0.65;
-    verts.push(p1.x-w, p1.y-w, 0, p1.x+w, p1.y+w, 0, p2.x-w, p2.y-w, 0);
-    verts.push(p1.x+w, p1.y+w, 0, p2.x+w, p2.y+w, 0, p2.x-w, p2.y-w, 0);
+    verts.set([p1.x-w,p1.y-w,0,p1.x+w,p1.y+w,0,p2.x-w,p2.y-w,0,
+      p1.x+w,p1.y+w,0,p2.x+w,p2.y+w,0,p2.x-w,p2.y-w,0],offset);
+    offset+=18;
   }
-  bladeMesh.geometry.setAttribute('position', new THREE.Float32BufferAttribute(verts,3));
-  bladeMesh.geometry.computeBoundingSphere();
+  bladeMesh.geometry.setDrawRange(0,offset/3);
+  if(offset) attr.needsUpdate=true;
 }
 
 /* =========================
@@ -1129,7 +1149,7 @@ function checkSlice(currentPos) {
 
 function handleHit(obj, idx, distanceRatio) {
   const ud = obj.userData;
-  scene.remove(obj);
+  removeSprite(obj);
   objects.splice(idx,1);
   const now = Date.now();
 
@@ -1295,80 +1315,35 @@ function triggerDragonMode() {
    MediaPipe 手势
 ========================= */
 function onHandResults(results) {
-  outCtx.clearRect(0,0,outCanvas.width,outCanvas.height);
-  outCtx.drawImage(results.image, 0, 0, outCanvas.width, outCanvas.height);
-
   if (gameState === State.PAUSED || gameState === State.WAITING || gameState === State.GAMEOVER) {
     bladeTrail = [];
     lastFingerPos = null;
     smoothFingerPos = null;
-    activeHandWrist = null;
-    activeHandLostFrames = 0;
     return;
   }
 
-  if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
-    let chosenTip = null;
+  const chosenTip = results.multiHandLandmarks?.[0]?.[8];
+  if (chosenTip) {
+    const x = (0.5 - chosenTip.x) * 180;   // 扩大覆盖范围
+    const y = (0.5 - chosenTip.y) * 90;
+    const rawPos = new THREE.Vector3(x, y, 0);
 
-    // 如果之前锁定了手，尝试在检测结果中找到最接近的那只手
-    if (activeHandWrist) {
-      let bestIdx = -1, bestDist = Infinity;
-      for (let i = 0; i < results.multiHandLandmarks.length; i++) {
-        const wrist = results.multiHandLandmarks[i][0]; // 手腕点
-        const dx = wrist.x - activeHandWrist.x;
-        const dy = wrist.y - activeHandWrist.y;
-        const dist = Math.sqrt(dx*dx + dy*dy);
-        if (dist < bestDist) {
-          bestDist = dist;
-          bestIdx = i;
-        }
-      }
-      // 如果最近的手腕距离小于 0.1（归一化坐标），认为是同一只手
-      if (bestDist < 0.1 && bestIdx >= 0) {
-        chosenTip = results.multiHandLandmarks[bestIdx][8];
-        activeHandWrist = results.multiHandLandmarks[bestIdx][0]; // 更新手腕位置
-        activeHandLostFrames = 0;
-      } else {
-        // 没有匹配的手（可能离开了），计数丢失帧
-        activeHandLostFrames++;
-        if (activeHandLostFrames > 5) { // 连续丢失超过5帧，释放锁定
-          activeHandWrist = null;
-          activeHandLostFrames = 0;
-        }
-      }
-    }
+    // Smooth small jitters without adding extra lag when detections arrive slowly.
+    const stamp = performance.now();
+    const weight = 1 - Math.exp(-Math.max(40, stamp - lastHandSample) / 65);
+    if (smoothFingerPos) smoothFingerPos.lerp(rawPos, weight);
+    else smoothFingerPos = rawPos;
+    lastHandSample = stamp;
 
-    // 如果没有锁定的手（或者刚刚释放），使用第一只手
-    if (!activeHandWrist) {
-      const firstTip = results.multiHandLandmarks[0][8];
-      const firstWrist = results.multiHandLandmarks[0][0];
-      chosenTip = firstTip;
-      activeHandWrist = { x: firstWrist.x, y: firstWrist.y };
-      activeHandLostFrames = 0;
-    }
+    bladeTrail.push(smoothFingerPos.clone());
+    if (bladeTrail.length > 12) bladeTrail.shift();
 
-    // 如果成功获取到指尖，进行映射和操作
-    if (chosenTip) {
-      const x = (0.5 - chosenTip.x) * 180;   // 扩大覆盖范围
-      const y = (0.5 - chosenTip.y) * 90;
-      const rawPos = new THREE.Vector3(x, y, 0);
-
-      // 平滑处理（灵敏度优化）
-      if (!smoothFingerPos) smoothFingerPos = rawPos.clone();
-      else smoothFingerPos.lerp(rawPos, 0.3); // 降低平滑提高跟手
-
-      bladeTrail.push(smoothFingerPos.clone());
-      if (bladeTrail.length > 12) bladeTrail.shift();
-
-      checkSlice(smoothFingerPos);
-    }
+    checkSlice(smoothFingerPos);
   } else {
     // 完全没有手，清空状态
     bladeTrail = [];
     lastFingerPos = null;
     smoothFingerPos = null;
-    activeHandWrist = null;
-    activeHandLostFrames = 0;
   }
 }
 
@@ -1377,22 +1352,22 @@ function onHandResults(results) {
 ========================= */
 let lastFrame = performance.now();
 
+let nextHud=0;
 function loop(now) {
   requestAnimationFrame(loop);
 
-  const dt = Math.min(0.033, (now - lastFrame) / 1000);
+  const dt = Math.max(0,Math.min(0.065, (now-lastFrame)/1000));
+  const step=dt*60;
   lastFrame = now;
 
   const realNow = Date.now();
 
   if (realNow >= freezeUntil) timeScale = 1.0;
 
-  updateStatusUI();
+  if(now>=nextHud){updateStatusUI();nextHud=now+125;}
 
   if (gameState === State.PAUSED || gameState === State.WAITING || gameState === State.GAMEOVER) {
-    updateBladeMesh();
-    renderer.render(scene, camera);
-    updateDebug(realNow);
+    if (gameState===State.PAUSED) updateDebug(realNow);
     return;
   }
 
@@ -1402,6 +1377,7 @@ function loop(now) {
       setState(State.GAMEOVER);
       showResultOverlay();
       setBackground('normal');
+      return;
     }
   }
 
@@ -1412,10 +1388,10 @@ function loop(now) {
     const v = ud.velocity;
 
     if (v) {
-      v.y += BASE_GRAVITY * timeScale;
-      obj.position.add(v.clone().multiplyScalar(timeScale));
+      v.y+=BASE_GRAVITY*timeScale*step;
+      obj.position.addScaledVector(v,timeScale*step);
     }
-    obj.rotation.z += (ud.rot || 0) * timeScale;
+    obj.rotation.z+=(ud.rot||0)*timeScale*step;
 
     // ★ 给发光香蕉增加呼吸缩放动画（流动感）
     if (ud.glow) {
@@ -1428,7 +1404,7 @@ function loop(now) {
       }
     }
     if (obj.position.y < -22) {
-      scene.remove(obj);
+      removeSprite(obj);
       objects.splice(i,1);
     }
   }
@@ -1436,12 +1412,12 @@ function loop(now) {
   // 更新粒子
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i];
-    p.userData.life -= 0.016;
+    p.userData.life-=dt;
     if (p.userData.life <= 0) {
-      scene.remove(p);
+      removeSprite(p);
       particles.splice(i, 1);
     } else {
-      p.position.add(p.userData.velocity.clone().multiplyScalar(0.016));
+      p.position.addScaledVector(p.userData.velocity,dt);
       p.material.opacity = p.userData.life * 2;
       p.scale.setScalar(p.userData.life * 1.5);
     }
@@ -1456,7 +1432,7 @@ function loop(now) {
   }
   
   const spawnRate = BASE_SPAWN_RATE * spawnRateBoost * timeScale;
-  if (Math.random() < spawnRate && objects.length < MAX_OBJECTS) {
+  if (Math.random() < 1-Math.pow(1-spawnRate,step) && objects.length < MAX_OBJECTS) {
     spawnObject(key);
   }
 
@@ -1524,8 +1500,12 @@ function showPauseMenu() {
   overlayEl.innerHTML = `
     <h1 style="margin:0; font-size:64px;">暂停</h1>
     <button id="resumeBtn" class="menu-btn">继续游戏</button>
+    ${inputMode==='hand'?'<button id="usePointer" class="menu-btn">改用鼠标 / 触屏继续</button>':''}
     <button id="quitBtn" class="menu-btn">退出游戏</button>
   `;
+  document.getElementById('usePointer')?.addEventListener('click',()=>{
+    stopCapture();inputMode='pointer';lastFingerPos=smoothFingerPos=null;bladeTrail=[];togglePause();
+  });
   document.getElementById('resumeBtn').addEventListener('click', (e) => {
     e.stopPropagation();
     togglePause();
@@ -1539,32 +1519,11 @@ function showPauseMenu() {
 function quitToMenu() {
   // 清理摄像头和游戏对象（类似游戏结束但不显示结算）
   if (gameState === State.PAUSED || gameState === State.PLAYING) {
-    if (cam) {
-      try { cam.stop(); } catch(e) {}
-      cam = null;
-    }
-    if (hands) {
-      if (typeof hands.close === 'function') {
-        try { hands.close(); } catch(e) {}
-      }
-      hands = null;
-    }
-    if (videoEl.srcObject) {
-      videoEl.srcObject.getTracks().forEach(track => track.stop());
-      videoEl.srcObject = null;
-    }
-    const oldVideo = videoEl;
-    const newVideo = document.createElement('video');
-    newVideo.id = 'input_video';
-    newVideo.setAttribute('playsinline', '');
-    newVideo.style.display = 'none';
-    oldVideo.parentNode.replaceChild(newVideo, oldVideo);
-    videoEl = newVideo;
-
+    stopCapture();
     // 清除场景物体
-    for (const o of objects) scene.remove(o);
+    for (const o of objects) removeSprite(o);
     objects = [];
-    particles.forEach(p => scene.remove(p));
+    particles.forEach(removeSprite);
     particles = [];
     bladeTrail = [];
     lastFingerPos = null;
@@ -1665,12 +1624,13 @@ function showMainMenu() {
   setState(State.WAITING);      // 确保菜单状态下所有功能可用
   overlayEl.innerHTML = `
     <h1 style="margin:0; font-size:64px;">BLADE MASTER</h1>
-    <button id="startBtn" class="menu-btn">开始游戏</button>
+    <button id="startBtn" class="menu-btn">手势开始</button>
+    <button class="menu-btn" data-pointer-start>鼠标 / 触屏开始</button>
     <button id="albumBtn" class="menu-btn">图鉴</button>
     <button id="skinBtn" class="menu-btn">光刃皮肤</button>
     <button id="achieveBtn" class="menu-btn">所有成就</button>
     <p id="highScoreDisplay" style="margin-top:20px; color:gold; font-size:18px;">最高分: ${localStorage.getItem('highScore') || 0}</p>
-    <div style="margin-top:10px; font-size:14px; color:#888;">授权摄像头后方可开始</div>
+    <div style="margin-top:10px; font-size:14px; color:#888;">使用食指切水果，或按住鼠标 / 屏幕滑动</div>
   `;
   document.getElementById('startBtn').addEventListener('click', startGame);
   document.getElementById('albumBtn').addEventListener('click', showAlbum);
@@ -1681,24 +1641,45 @@ function showMainMenu() {
 /* =========================
    开始 / 重开
 ========================= */
-let hands = null;
-let cam = null;
-
-async function startGame() {
-  if (gameState !== State.WAITING && gameState !== State.GAMEOVER) return;
-
+let capture=null,roundAttempt=0,preparing=false,inputMode='hand';
+function stopCapture(){
+  capture?.stop();capture=null;
+  document.getElementById('cam').hidden=true;
+}
+function choosePointer(){
+  if(preparing){roundAttempt++;preparing=false;stopCapture();}
+  startGame('pointer');
+}
+function progress(message,retry=false){
+  overlayEl.style.display='flex';
+  overlayEl.innerHTML='<p id="capture-message" role="status"></p><button class="menu-btn" data-pointer-start>鼠标 / 触屏开始</button>';
+  document.getElementById('capture-message').textContent=message;
+  if(retry){
+    const button=document.createElement('button');button.className='menu-btn';button.textContent='重试摄像头';
+    button.onclick=()=>startGame('hand');overlayEl.prepend(button);
+  }
+}
+function cameraError(err){
+  return ({NotAllowedError:'摄像头权限未开启，可在地址栏允许访问。',NotReadableError:'摄像头被占用或暂时没有画面，请关闭使用它的其他程序。',NotFoundError:'没有找到摄像头。'})[err?.name] || (err?.message?.includes('摄像头') || err?.message?.includes('手势') ? err.message : '手势识别没有启动，请重试或用鼠标 / 触屏玩。');
+}
+async function startGame(mode='hand') {
+  if(preparing || (gameState!==State.WAITING && gameState!==State.GAMEOVER))return;
+  inputMode=mode==='pointer'?'pointer':'hand';
+  preparing=true;
+  const attempt=++roundAttempt;
+  stopCapture();
   // 重置成就统计
   gameStats = { noDamage: true, maxCombo: 0, fruitCounts: {} };
   comboCount = 0;
   maxCombo = 0;
   clearTimeout(comboTimer);
 
-  if (gameState === State.GAMEOVER) {
-    for (const o of objects) scene.remove(o);
+  {
+    for (const o of objects) removeSprite(o);
     objects = [];
+    particles.forEach(removeSprite);particles=[];
     bladeTrail = [];
-    lastFingerPos = null;
-    smoothFingerPos = null;
+    lastFingerPos = smoothFingerPos = null;
     score = 0; lives = 5;
     freezeUntil = doubleUntil = frenzyUntil = grayBananaUntil = redBananaUntil = 0;
     dragonModeUntil = 0;
@@ -1712,69 +1693,34 @@ async function startGame() {
     speedBgEndTime = 0;
   }
 
-  hideOverlay();
-
-  // ★ 彻底清理摄像头资源 + 重建 video 元素防止画面冻结
-  if (cam) {
-    try { await cam.stop(); } catch(e) {}
-    cam = null;
+  progress(inputMode==='hand'?'正在打开摄像头，请允许浏览器访问。':'正在准备水果…');
+  try{
+    ensureAudio();
+    if(audioCtx?.state==='suspended')audioCtx.resume().catch(()=>{});
+    const textures=preloadFruitTextures();
+    if(inputMode==='hand'){
+      capture=createGestureCapture(videoEl,{
+        active:()=>gameState===State.PLAYING,
+        results:onHandResults,
+        previewReady:()=>{
+          document.getElementById('cam').hidden=false;
+          progress('摄像头已打开，正在准备轻量手势识别…');
+        },
+        failure:error=>{
+          if(attempt!==roundAttempt)return;
+          stopCapture();
+          if(preparing){roundAttempt++;preparing=false;progress(cameraError(error),true);}
+          else{inputMode='pointer';lastFingerPos=smoothFingerPos=null;bladeTrail=[];toast('摄像头中断，按住鼠标或屏幕继续切');}
+        }
+      });
+      await Promise.all([capture.start(),textures]);
+    }else await textures;
+    if(attempt!==roundAttempt)return;
+  }catch(error){
+    if(attempt!==roundAttempt)return;
+    stopCapture();preparing=false;progress(cameraError(error),true);return;
   }
-  if (hands) {
-    if (typeof hands.close === 'function') {
-      try { hands.close(); } catch(e) {}
-    }
-    hands = null;
-  }
-  // 停止旧视频流
-  if (videoEl.srcObject) {
-    videoEl.srcObject.getTracks().forEach(track => track.stop());
-    videoEl.srcObject = null;
-  }
-  // 用全新的 <video> 元素替换旧元素（切断所有内部引用）
-  const oldVideo = videoEl;
-  const newVideo = document.createElement('video');
-  newVideo.id = 'input_video';
-  newVideo.setAttribute('playsinline', '');
-  newVideo.style.display = 'none';
-  oldVideo.parentNode.replaceChild(newVideo, oldVideo);
-  videoEl = newVideo;          // 更新全局变量
-  // 等待浏览器彻底释放资源
-  await new Promise(resolve => setTimeout(resolve, 300));
-
-  ensureAudio();
-  if (audioCtx && audioCtx.state === 'suspended') {
-    try { await audioCtx.resume(); } catch(e) {}
-  }
-
-  await preloadFruitTextures();
-
-  try {
-    hands = new Hands({ locateFile: f => new URL('vendor/hands/' + f, document.baseURI).href });
-    hands.setOptions({
-      maxNumHands: 1,
-      modelComplexity: 1,
-      minDetectionConfidence: 0.4,
-      minTrackingConfidence: 0.4,
-      staticImageMode: false,
-      maxNumHands: 1
-    });
-    hands.onResults(onHandResults);
-
-    cam = new Camera(videoEl, {
-      onFrame: async () => { await hands.send({ image: videoEl }); },
-      width: 640,
-      height: 480
-    });
-
-    await cam.start();
-  } catch (err) {
-    console.error(err);
-    setState(State.WAITING);
-    showMainMenu();
-    showOverlay('需要摄像头权限', '请在 https/localhost 允许摄像头后点击重试');
-    return;
-  }
-
+  preparing=false;hideOverlay();inSubMenu=false;
   startedAt = Date.now();
   setState(State.PLAYING);
   pauseBtn.textContent = '⏸ Pause (P)';
@@ -1786,7 +1732,7 @@ async function startGame() {
    输入绑定
 ========================= */
 overlayEl.addEventListener('pointerdown', (e) => {
-  if (e.target.tagName === 'BUTTON') return;
+  if (e.target.closest('button') || preparing) return;
   if (inSubMenu) return;                      // 子菜单中禁止点击开始游戏
   e.preventDefault();
   if (gameState === State.WAITING) startGame();
@@ -1819,6 +1765,24 @@ const savedHigh = localStorage.getItem('highScore') || 0;
 document.getElementById('highScoreDisplay').textContent = '最高分: ' + savedHigh;
 
 initThree();
+overlayEl.addEventListener('click',e=>{if(e.target.closest('[data-pointer-start]'))choosePointer();});
+const surface=document.getElementById('c');
+let pointerId=null;
+function pointAt(event){
+  const r=surface.getBoundingClientRect();
+  const scale=2*camera.position.z*Math.tan(camera.fov*Math.PI/360)/r.height;
+  const point=new THREE.Vector3((event.clientX-r.left-r.width/2)*scale,(r.height/2-event.clientY+r.top)*scale,0);
+  bladeTrail.push(point);if(bladeTrail.length>12)bladeTrail.shift();checkSlice(point);
+}
+surface.addEventListener('pointerdown',e=>{
+  if(inputMode!=='pointer'||gameState!==State.PLAYING||pointerId!==null)return;
+  pointerId=e.pointerId;lastFingerPos=null;surface.setPointerCapture(pointerId);pointAt(e);
+});
+surface.addEventListener('pointermove',e=>{if(e.pointerId===pointerId && gameState===State.PLAYING)pointAt(e);});
+function releasePointer(){pointerId=null;lastFingerPos=null;bladeTrail=[];}
+surface.addEventListener('lostpointercapture',releasePointer);
+window.addEventListener('pagehide',()=>{roundAttempt++;preparing=false;stopCapture();});
+window.addEventListener('pageshow',e=>{if(e.persisted)quitToMenu();});
 setState(State.WAITING);
 setBackground('normal');
 </script>
